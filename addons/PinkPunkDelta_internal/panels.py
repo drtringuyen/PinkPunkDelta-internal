@@ -34,18 +34,15 @@ class PINKPUNKDELTA_INTERNAL_PT_Infos(bpy.types.Panel):
         layout = self.layout
         props = context.scene.pinkpunkdelta_internal_props
 
-        # Row 1: Build info popup + manual reload
+        # Single row: Build info popup + Reload + Debug toggle + Console + Clear
         row = layout.row(align=True)
         row.operator("pinkpunkdelta_internal.build", text=_build_label(), icon='RESTRICT_VIEW_ON')
         row.operator("pinkpunkdelta_internal.reload", text="", icon='FILE_REFRESH')
-
-        # Row 2: Debug toggle + Console + Clear
-        row2 = layout.row(align=True)
-        sub = row2.row(align=True)
+        sub = row.row(align=True)
         sub.active_default = props.debug_mode
         sub.operator("pinkpunkdelta_internal.toggle_debug", text="", icon='INFO')
-        row2.operator("pinkpunkdelta_internal.toggle_console", text="", icon='CONSOLE')
-        row2.operator("pinkpunkdelta_internal.clear_console", text="", icon='TRASH')
+        row.operator("pinkpunkdelta_internal.toggle_console", text="", icon='CONSOLE')
+        row.operator("pinkpunkdelta_internal.clear_console", text="", icon='TRASH')
 
         if props.debug_mode:
             # Modules row — hidden unless debug mode is on
@@ -74,11 +71,40 @@ class PINKPUNKDELTA_INTERNAL_PT_MainPanel(bpy.types.Panel):
         pass
 
 
+# Pink Punk Delta has two steps:
+#   0. iPad LiveLink        (livelink module) connect the iPad once
+#   1. Color & Texture      the active object, one sub-step per module:
+#        1.1 Setup Object (setup)   1.2 Split Parts (parts)   1.3 Bake & Send (bakenlink)
+#        1.4 Textures (bakenlink)   1.5 Receive from iPad (unpacking)
+# then Quality of Life (qol). A module switched off in Infos hides its sub-step.
+COLOR_PANEL = "PINKPUNKDELTA_INTERNAL_PT_color"
+
+
+class PINKPUNKDELTA_INTERNAL_PT_Color(bpy.types.Panel):
+    """Step 1: everything done to the active object, as sub-steps"""
+    bl_label = "1. Color & Texture"
+    bl_idname = COLOR_PANEL
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "PPD"
+    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_main"
+    bl_order = 1
+
+    def draw(self, context):
+        o = context.active_object
+        if o is not None and o.type == 'MESH' and o.ppd.is_setup:
+            self.layout.label(text=o.name, icon='MESH_DATA')
+        else:
+            self.layout.label(text="Pick or set up an object in 1.1", icon='INFO')
+
+
 def register():
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_PT_Infos)
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_PT_MainPanel)
+    bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_PT_Color)
 
 
 def unregister():
+    bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_PT_Color)
     bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_PT_MainPanel)
     bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_PT_Infos)

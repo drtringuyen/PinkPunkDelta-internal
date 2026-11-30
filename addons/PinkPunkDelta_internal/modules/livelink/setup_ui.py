@@ -104,7 +104,7 @@ def _forget(path):
 
 
 class PPD_OT_ipad_account(bpy.types.Operator):
-    """Make the iPad's own Windows account, or give it a new password. It can only open PPD_Procreate and cannot sign in at the PC. Windows asks for permission"""
+    """Make the iPad's own Windows login (the iPad User) with a new generated password, or give it a new one. It can only open PPD_Procreate and cannot sign in at the PC. Windows asks for permission"""
     bl_idname = "ppd.ipad_account"
     bl_label = "iPad Account"
 
@@ -122,9 +122,11 @@ class PPD_OT_ipad_account(bpy.types.Operator):
         return True
 
     def invoke(self, context, event):
-        self.name, old = core.account()
-        self.password = old or pc.new_password()
-        return context.window_manager.invoke_props_dialog(self, width=380)
+        # nothing to type: the name is the panel's iPad User, the password a new one - the
+        # iPad copies both from the LiveLink page
+        self.name = core.account()[0]
+        self.password = pc.new_password()
+        return self.execute(context)
 
     def draw(self, context):
         col = self.layout.column()
@@ -286,58 +288,46 @@ def _set_user(self, value):
         core.check_pc()
 
 
-class PINKPUNKDELTA_INTERNAL_PT_LivelinkSetup(bpy.types.Panel):
-    bl_label = "iPad Setup"
-    bl_idname = "PINKPUNKDELTA_INTERNAL_PT_livelink_setup"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "PPD"
-    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_livelink"
-
-    def draw_header_preset(self, context):
-        m = core.monitor
-        if m.checks:
-            self.layout.label(text="", icon='CHECKMARK' if m.ready else 'ERROR')
-
-    def draw(self, context):
-        layout = self.layout
-        m = core.monitor
-        if not pc.supported():
-            layout.label(text="Windows only: share the folder yourself", icon='INFO')
-            return
-        if not m.checks and not m.busy:
-            layout.operator("ppd.pc_check", icon='VIEWZOOM')
-            if m.error:
-                layout.label(text=m.error, icon='ERROR')
-            return
-        col = layout.column(align=True)
-        shown = m.checks if debug(context) else [c for c in m.checks if not c[1]][:1]
-        if not shown and not debug(context):
-            col.label(text="This PC is ready for the iPad", icon='CHECKMARK')
-        for key, ok, text in shown:
-            row = col.row(align=True)
-            row.alert = not ok
-            row.label(text=text, icon='CHECKMARK' if ok else 'X')
-            if key == "private" and not ok:
-                row.operator("ppd.pc_network", text="", icon='PREFERENCES')
-        if m.busy:
-            col.label(text="Checking...", icon='SORTTIME')
+def draw_pc_setup(layout, context):
+    """Is this PC ready for the iPad: the first problem (every check in debug mode), and
+    Set Up / Check Again. Drawn in LiveLink's Connection Details."""
+    m = core.monitor
+    if not pc.supported():
+        layout.label(text="Windows only: share the folder yourself", icon='INFO')
+        return
+    if not m.checks and not m.busy:
+        layout.operator("ppd.pc_check", icon='VIEWZOOM')
         if m.error:
-            col.label(text=m.error, icon='ERROR')
-        pc_ok = all(ok for k, ok, _t in m.checks if k != "account")
-        row = layout.row(align=True)
-        if not pc_ok:
-            row.operator("ppd.pc_setup", icon='TOOL_SETTINGS')
-        row.operator("ppd.pc_check", text="Check" if not m.ready else "Check Again",
-                     icon='FILE_REFRESH')
-        if pc_ok:
-            row.operator("ppd.pc_remove", text="", icon='X')
-        if debug(context) and m.ready:
-            box = layout.box()
-            box.label(text="On the iPad: scan the QR code, it shows every step", icon='INFO')
-            r = box.row(align=True)
-            r.label(text=core.smb_address(), icon='URL')
-            r.operator("ppd.pc_copy", text="", icon='COPYDOWN').what = "SMB"
+            layout.label(text=m.error, icon='ERROR')
+        return
+    col = layout.column(align=True)
+    shown = m.checks if debug(context) else [c for c in m.checks if not c[1]][:1]
+    if not shown and not debug(context):
+        col.label(text="This PC is ready for the iPad", icon='CHECKMARK')
+    for key, ok, text in shown:
+        row = col.row(align=True)
+        row.alert = not ok
+        row.label(text=text, icon='CHECKMARK' if ok else 'X')
+        if key == "private" and not ok:
+            row.operator("ppd.pc_network", text="", icon='PREFERENCES')
+    if m.busy:
+        col.label(text="Checking...", icon='SORTTIME')
+    if m.error:
+        col.label(text=m.error, icon='ERROR')
+    pc_ok = all(ok for k, ok, _t in m.checks if k != "account")
+    row = layout.row(align=True)
+    if not pc_ok:
+        row.operator("ppd.pc_setup", icon='TOOL_SETTINGS')
+    row.operator("ppd.pc_check", text="Check" if not m.ready else "Check Again",
+                 icon='FILE_REFRESH')
+    if pc_ok:
+        row.operator("ppd.pc_remove", text="", icon='X')
+    if debug(context) and m.ready:
+        box = layout.box()
+        box.label(text="On the iPad: scan the QR code, it shows every step", icon='INFO')
+        r = box.row(align=True)
+        r.label(text=core.smb_address(), icon='URL')
+        r.operator("ppd.pc_copy", text="", icon='COPYDOWN').what = "SMB"
 
 
 def debug(context):
@@ -346,27 +336,21 @@ def debug(context):
     return bool(props is not None and props.debug_mode)
 
 
-def draw_account(layout, context):
-    """The iPad account: name, password, and the buttons that make it."""
+def draw_account(col, box, context):
+    """The iPad's login: [iPad User][its password] as a line of col, then in box one button
+    that makes the account with a generated password (nothing to type; the iPad copies both
+    from the LiveLink page). The terminal and test operators stay registered, not drawn."""
     m = core.monitor
     name, password = core.account()
-    box = layout.box()
-    box.label(text="iPad account (Registered User on the iPad)", icon='USER')
-    r = box.row(align=True)
-    r.prop(context.window_manager, "ppd_ipad_user", text="Name", icon='USER')
-    r.operator("ppd.pc_copy", text="", icon='COPYDOWN').what = "USER"
-    r = box.row(align=True)
+    sp = col.split(factor=0.28, align=True)
+    sp.label(text="iPad User")
+    r = sp.row(align=True)
+    r.prop(context.window_manager, "ppd_ipad_user", text="", icon='USER')
     r.label(text=password or "No password yet", icon='LOCKED')
-    if password:
-        r.operator("ppd.pc_copy", text="", icon='COPYDOWN').what = "PASSWORD"
     r = box.row(align=True)
-    r.scale_y = 1.3
     made = any(k == "account" and ok for k, ok, _t in m.checks)
-    r.operator("ppd.ipad_terminal", icon='CONSOLE',
-               text="New Password in Terminal" if made else "Make Account in Terminal")
-    r = box.row(align=True)
-    r.operator("ppd.ipad_account", text="Generated Password", icon='LOCKED')
-    r.operator("ppd.ipad_test", text="Test", icon='CHECKMARK')
+    r.operator("ppd.ipad_account", icon='LOCKED',
+               text="New iPad Password" if made else "Make iPad Login")
     r.operator("ppd.ipad_remove", text="", icon='X')
     if _waiting["path"]:
         r = box.row()
@@ -375,8 +359,7 @@ def draw_account(layout, context):
 
 CLASSES = (PPD_OT_pc_check, PPD_OT_pc_setup, PPD_OT_pc_remove, PPD_OT_pc_network,
            PPD_OT_pc_copy, PPD_OT_ipad_account, PPD_OT_ipad_terminal, PPD_OT_ipad_test,
-           PPD_OT_ipad_remove, PPD_OT_open_share,
-           PINKPUNKDELTA_INTERNAL_PT_LivelinkSetup)
+           PPD_OT_ipad_remove, PPD_OT_open_share)
 
 
 def register():

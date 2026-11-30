@@ -131,6 +131,26 @@ class PPD_OT_select(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class PPD_OT_setup_remove(bpy.types.Operator):
+    """Take this object out of the set-up objects. Its material, outline and texture files stay; Setup Current brings it back as it was"""
+    bl_idname = "ppd.setup_remove"
+    bl_label = "Remove Setup"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    name: StringProperty(options={'HIDDEN'})
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event)
+
+    def execute(self, context):
+        o = bpy.data.objects.get(self.name)
+        if o is None or not o.ppd.is_setup:
+            return {'CANCELLED'}
+        o.ppd.is_setup = False          # the key stays: set up again, it is the same object
+        self.report({'INFO'}, f"{o.name} is no longer set up")
+        return {'FINISHED'}
+
+
 class PPD_OT_check_links(bpy.types.Operator):
     """Check every object's name, material and texture files, and correct what is wrong. Textures that are not 8K are scaled to 8K"""
     bl_idname = "ppd.check_links"
@@ -151,7 +171,7 @@ class PPD_OT_check_links(bpy.types.Operator):
 
 
 CLASSES = (PPD_OT_gizmo, PPD_OT_setup_current, PPD_OT_setup_create, PPD_OT_select,
-           PPD_OT_check_links)
+           PPD_OT_setup_remove, PPD_OT_check_links)
 
 
 def register():

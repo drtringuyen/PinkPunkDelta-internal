@@ -3,6 +3,7 @@ import bpy
 from ... import bands
 from ... import identity as idn
 from . import operators as ops
+from . import views
 
 MIN_BLOCK = 0.08        # a narrow band stays wide enough to click (bar width unknown)
 HANDLE = 0.075          # a border handle's share of the bar
@@ -98,13 +99,13 @@ def draw_header(row, part, auto=True):
 
 
 class PINKPUNKDELTA_INTERNAL_PT_Parts(bpy.types.Panel):
-    bl_label = "04.Split Parts & Ramps"
+    bl_label = "1.2 Split Parts"
     bl_idname = "PINKPUNKDELTA_INTERNAL_PT_parts"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "PPD"
-    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_main"
-    bl_order = 3
+    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_color"
+    bl_order = 1
 
     def draw(self, context):
         layout = self.layout
@@ -112,45 +113,55 @@ class PINKPUNKDELTA_INTERNAL_PT_Parts(bpy.types.Panel):
         if obj is None:
             layout.label(text="Select a set-up object", icon='INFO')
             return
-        d = obj.ppd
         edit = context.mode == 'EDIT_MESH'
         if bands.outdated(obj):
             box = layout.box()
             box.alert = True
             box.label(text="This object has the shader of an older version", icon='ERROR')
             box.operator("ppd.shader_update", icon='FILE_REFRESH')
-        row = layout.row(align=True)
-        row.label(text=obj.name, icon='MESH_DATA')
-        row.operator("ppd.part_refresh", text="", icon='FILE_REFRESH')
-        for p in d.parts:
-            col = layout.box().column()   # not aligned: Blender would merge the header and bar rows
-            row = col.row(align=True)
-            draw_header(row, p)
-            sub = row.row(align=True)
-            sub.enabled = edit
-            o = sub.operator("ppd.part_assign", text="", icon='ADD')
-            o.pid = p.pid
-            o = sub.operator("ppd.part_assign", text="", icon='REMOVE')
-            o.pid, o.remove = p.pid, True
-            o = sub.operator("ppd.part_select", text="", icon='RESTRICT_SELECT_OFF')
-            o.pid = p.pid
-            o = sub.operator("ppd.part_select", text="", icon='RESTRICT_SELECT_ON')
-            o.pid, o.deselect = p.pid, True
-            row.operator("ppd.part_delete", text="", icon='X').pid = p.pid
-            draw_bands(col, p, context)
-
-        col = layout.box().column()   # not aligned: Blender would merge the header and bar rows
-        row = col.row(align=True)
-        draw_header(row, d.base)
-        if len(d.parts):
-            sub = row.row(align=True)
-            sub.enabled = edit
-            sub.operator("ppd.part_select", text="", icon='RESTRICT_SELECT_OFF').pid = 0
-        draw_bands(col, d.base, context)
-
-        layout.operator("ppd.part_add", icon='ADD')
+        views.draw_switch(layout, context)
+        mode = views.view(context)
+        if mode == 'RAMP':
+            views.draw_ramp_view(layout, obj, edit)
+        elif mode == 'STYLE':
+            views.draw_style_view(layout, context, obj, edit)
+        else:
+            draw_bar_view(layout, context, obj, edit)
+            layout.operator("ppd.part_add", icon='ADD')     # the lists have their own +
         if not edit:
             layout.label(text="Edit Mode: select faces, then Add or +", icon='INFO')
+
+
+def draw_bar_view(layout, context, obj, edit):
+    """View 1: the bar (see draw_bands)."""
+    d = obj.ppd
+    for p in d.parts:
+        col = layout.box().column()   # not aligned: Blender would merge the header and bar rows
+        row = col.row(align=True)
+        draw_header(row, p)
+        sub = row.row(align=True)
+        sub.enabled = edit
+        o = sub.operator("ppd.part_assign", text="", icon='ADD')
+        o.pid = p.pid
+        o = sub.operator("ppd.part_assign", text="", icon='REMOVE')
+        o.pid, o.remove = p.pid, True
+        o = sub.operator("ppd.part_select", text="", icon='RESTRICT_SELECT_OFF')
+        o.pid = p.pid
+        o = sub.operator("ppd.part_select", text="", icon='RESTRICT_SELECT_ON')
+        o.pid, o.deselect = p.pid, True
+        row.operator("ppd.part_delete", text="", icon='X').pid = p.pid
+        draw_bands(col, p, context)
+        views._unsynced(col, p)
+
+    col = layout.box().column()   # not aligned: Blender would merge the header and bar rows
+    row = col.row(align=True)
+    draw_header(row, d.base)
+    if len(d.parts):
+        sub = row.row(align=True)
+        sub.enabled = edit
+        sub.operator("ppd.part_select", text="", icon='RESTRICT_SELECT_OFF').pid = 0
+    draw_bands(col, d.base, context)
+    views._unsynced(col, d.base)
 
 
 def register():

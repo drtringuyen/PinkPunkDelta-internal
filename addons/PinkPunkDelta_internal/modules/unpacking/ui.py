@@ -26,22 +26,29 @@ class PPD_OT_blend_reset(bpy.types.Operator):
 
 
 class PINKPUNKDELTA_INTERNAL_PT_Unpacking(bpy.types.Panel):
-    bl_label = "05.Unpacking"
+    bl_label = "1.5 Shader Settings"
     bl_idname = "PINKPUNKDELTA_INTERNAL_PT_unpacking"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "PPD"
-    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_main"
+    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_color"
     bl_order = 4
-    bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
         layout = self.layout
         o = _active(context)
-        if o is None:
+        if o is not None:
+            self._blending(layout, o.ppd)
+        else:
             layout.label(text="Select a set-up object", icon='INFO')
-            return
-        d = o.ppd
+        from ... import module_manager  # then Quality of Life's settings, in this one panel
+        if module_manager.is_loaded("qol"):
+            from ..qol import ui as qol_ui
+            layout.separator()
+            qol_ui.draw_settings(layout, context)
+
+    @staticmethod
+    def _blending(layout, d):
         col = layout.column(align=True)
         col.label(text="How the groups blend, as in Procreate:")
         for k in ("alb", "tex"):

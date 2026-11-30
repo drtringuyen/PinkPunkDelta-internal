@@ -90,6 +90,7 @@ class PPD_OT_part_add(bpy.types.Operator):
         pid = max(used | set((counts(obj) or {}).keys()) | {0}) + 1
         p = d.parts.add()
         p.name, p.pid = name, pid
+        d.active_pid = pid
         bands.copy_bands(d.base, p)        # it starts as the faces around it look
         try:
             bands.build(obj)
@@ -194,11 +195,62 @@ class PPD_OT_part_delete(bpy.types.Operator):
                 v[v == self.pid] = 0
                 a.data.foreach_set("value", v)
                 obj.data.update()
-        obj.ppd.parts.remove(list(obj.ppd.parts).index(p))
+        d = obj.ppd
+        i = list(d.parts).index(p)
+        d.parts.remove(i)
+        if d.active_pid == self.pid:        # the one after it, or before it, or No part
+            d.active_pid = d.parts[min(i, len(d.parts) - 1)].pid if len(d.parts) else 0
         try:
             bands.build(obj)
         except RuntimeError as e:
             self.report({'WARNING'}, str(e))
+        return {'FINISHED'}
+
+
+class PPD_OT_part_pick(bpy.types.Operator):
+    """Highlight this part in the list (then its name can be edited)"""
+    bl_idname = "ppd.part_pick"
+    bl_label = "Highlight Part"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    pid: IntProperty(options={'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        return active(context) is not None
+
+    def execute(self, context):
+        active(context).ppd.active_pid = self.pid
+        return {'FINISHED'}
+
+
+class PPD_OT_part_move(bpy.types.Operator):
+    """Move the highlighted part up or down the list. No part stays last"""
+    bl_idname = "ppd.part_move"
+    bl_label = "Move Split Part"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    up: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, props):
+        return "Move the highlighted part up" if props.up else "Move the highlighted part down"
+
+    @classmethod
+    def poll(cls, context):
+        obj = active(context)
+        return obj is not None and obj.ppd.active_pid != 0 and len(obj.ppd.parts) > 1
+
+    def execute(self, context):
+        d = active(context).ppd
+        pids = [p.pid for p in d.parts]
+        if d.active_pid not in pids:
+            return {'CANCELLED'}
+        i = pids.index(d.active_pid)
+        j = i - 1 if self.up else i + 1
+        if not 0 <= j < len(pids):
+            return {'CANCELLED'}
+        d.parts.move(i, j)      # the shader goes by pid, so the order is only the list's
         return {'FINISHED'}
 
 
@@ -326,8 +378,190 @@ class PPD_OT_part_refresh(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class PPD_OT_part_ramp_popup(bpy.types.Operator):
+    """Edit this part's bands on a color ramp: drag a stop to move a border, click one for its color. OK keeps it"""
+    bl_idname = "ppd.part_ramp_popup"
+    bl_label = "Bands"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    pid: IntProperty(options={'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        return active(context) is not None
+
+    def _part(self, context):
+        obj = active(context)
+        return part_of(obj, self.pid) if obj is not None else None
+
+    def invoke(self, context, event):
+        p = self._part(context)
+        if p is None or bands.ramp(p.id_data, p.pid) is None:
+            self.report({'ERROR'}, "No ramp in the shader: rebuild it")
+            return {'CANCELLED'}
+        bands.write_part(p)        # the ramp shows the part's data when the popup opens
+        return context.window_manager.invoke_props_dialog(
+            self, width=440, title=f"Bands: {p.name or 'No part'}", confirm_text="Keep")
+
+    def draw(self, context):
+        p = self._part(context)
+        if p is None:
+            return
+        node = bands.ramp(p.id_data, p.pid)
+        col = self.layout.column()
+        col.label(text="Light: dark on the left, lit on the right. Up to 3 stops", icon='LIGHT_SUN')
+        col.template_color_ramp(node, "color_ramp", expand=True)
+        if len(node.color_ramp.elements) > 3:
+            col.label(text="Only the first 3 stops are kept", icon='ERROR')
+        col.separator()
+        col.label(text="Gloss: a highlight of its own, above the slider", icon='SHADING_RENDERED')
+        row = col.row(align=True)
+        row.prop(p, "gloss_at", text="Gloss starts", slider=True)
+        sw = row.row(align=True)
+        sw.ui_units_x = 2
+        sw.prop(p, "gloss", text="")
+
+    def execute(self, context):
+        p = self._part(context)
+        if p is None:
+            return {'CANCELLED'}
+        bands.take_ramp(p)
+        return {'FINISHED'}
+
+    def cancel(self, context):
+        p = self._part(context)
+        if p is not None:
+            bands.write_part(p)     # the ramp as the part's data has it
+
+
+class PPD_OT_part_ramp_sync(bpy.types.Operator):
+    """Keep the ramp as it was edited in the popup"""
+    bl_idname = "ppd.part_ramp_sync"
+    bl_label = "Keep Ramp"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    pid: IntProperty(options={'HIDDEN'})
+    revert: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, props):
+        return "Put the ramp back as it was" if props.revert else cls.__doc__
+
+    @classmethod
+    def poll(cls, context):
+        return active(context) is not None
+
+    def execute(self, context):
+        p = part_of(active(context), self.pid)
+        if p is None:
+            return {'CANCELLED'}
+        bands.write_part(p) if self.revert else bands.take_ramp(p)
+        return {'FINISHED'}
+
+
+EDGES = [('SHADOW', "Shadow Edge", "Where Shadow turns into Mid"),
+         ('HIGH', "Highlight Edge", "Where Mid turns into High"),
+         ('GLOSS', "Gloss Edge", "Where the Gloss spot starts")]
+EDGE_PROP = {'SHADOW': "border_1", 'HIGH': "border_2", 'GLOSS': "gloss_at"}
+EDGE_SIGN = {'SHADOW': 1.0, 'HIGH': -1.0, 'GLOSS': -1.0}     # drag right = more of it
+EDGE_WORD = {'SHADOW': "more shadow", 'HIGH': "bigger highlight", 'GLOSS': "bigger gloss"}
+
+
+def set_edges(part, b1, b2, gloss_at):
+    """All three borders at once, without the order checks pushing one."""
+    part.border_2 = 0.99
+    part.border_1 = b1
+    part.border_2 = b2
+    part.gloss_at = gloss_at
+
+
+class PPD_OT_band_edge(bpy.types.Operator):
+    """Move a band edge right on the model: the bands show in plain colors (Shadow blue, Mid gray, High yellow, Gloss pink), drag the mouse left or right, click to keep"""
+    bl_idname = "ppd.band_edge"
+    bl_label = "Move Band Edge"
+    bl_options = {'REGISTER', 'UNDO', 'BLOCKING'}
+
+    edge: bpy.props.EnumProperty(items=EDGES, name="Edge")
+    pid: IntProperty(default=-1, options={'HIDDEN'})       # -1: every part
+
+    @classmethod
+    def poll(cls, context):
+        return active(context) is not None and context.area is not None \
+            and context.area.type == 'VIEW_3D'
+
+    def _parts(self):
+        obj = self._obj
+        ps = idn.all_parts(obj)
+        return ps if self.pid < 0 else [p for p in ps if p.pid == self.pid]
+
+    def _start_drag(self, x):
+        self._x0 = x
+        prop = EDGE_PROP[self.edge]
+        self._base = [getattr(p, prop) for p in self._parts()]
+
+    def _status(self, context):
+        p = self._parts()[0] if self._parts() else None
+        v = getattr(p, EDGE_PROP[self.edge]) if p is not None else 0.0
+        name = dict((k, n) for k, n, _d in EDGES)[self.edge]
+        context.area.header_text_set(
+            f"{name}: {v:.2f}   drag right = {EDGE_WORD[self.edge]}   "
+            "Tab: next edge   Shift: fine   Click / Enter: keep   Esc / right-click: undo")
+
+    def invoke(self, context, event):
+        self._obj = active(context)
+        if not bands.ours(self._obj.ppd.bands):
+            self.report({'ERROR'}, "This object has no current shader: rebuild it")
+            return {'CANCELLED'}
+        self._orig = [(p.border_1, p.border_2, p.gloss_at) for p in self._parts()]
+        self._width = max(200, context.area.width)
+        self._start_drag(event.mouse_x)
+        bands.show_bands(self._obj, True)
+        self._status(context)
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def _end(self, context):
+        context.area.header_text_set(None)
+        bands.show_bands(self._obj, False)
+        context.area.tag_redraw()
+
+    def modal(self, context, event):
+        if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'TRACKPADPAN',
+                          'TRACKPADZOOM', 'NDOF_MOTION'} or event.type.startswith('NDOF'):
+            return {'PASS_THROUGH'}
+        if event.type == 'MOUSEMOVE':
+            scale = (0.1 if event.shift else 1.0) / (0.6 * self._width)
+            delta = (event.mouse_x - self._x0) * scale * EDGE_SIGN[self.edge]
+            prop = EDGE_PROP[self.edge]
+            for p, v in zip(self._parts(), self._base):
+                setattr(p, prop, min(max(v + delta, 0.0), 1.0))
+            bands.show_bands(self._obj, True)       # writing a part shows its colors again
+            self._status(context)
+            return {'RUNNING_MODAL'}
+        if event.type == 'LEFT_SHIFT' or event.type == 'RIGHT_SHIFT':
+            self._start_drag(event.mouse_x)         # fine mode from here, no jump
+            return {'RUNNING_MODAL'}
+        if event.type == 'TAB' and event.value == 'PRESS':
+            keys = [k for k, _n, _d in EDGES]
+            self.edge = keys[(keys.index(self.edge) + 1) % len(keys)]
+            self._start_drag(event.mouse_x)
+            self._status(context)
+            return {'RUNNING_MODAL'}
+        if event.type in {'LEFTMOUSE', 'RET', 'NUMPAD_ENTER'} and event.value == 'PRESS':
+            self._end(context)
+            return {'FINISHED'}
+        if event.type in {'RIGHTMOUSE', 'ESC'} and event.value == 'PRESS':
+            for p, (b1, b2, g) in zip(self._parts(), self._orig):
+                set_edges(p, b1, b2, g)
+            self._end(context)
+            return {'CANCELLED'}
+        return {'RUNNING_MODAL'}
+
+
 CLASSES = (PPD_OT_part_add, PPD_OT_part_assign, PPD_OT_part_select, PPD_OT_part_delete,
-           PPD_OT_part_copy_ramp, PPD_OT_part_band, PPD_OT_part_auto, PPD_OT_shader_update, PPD_OT_part_refresh)
+           PPD_OT_part_pick, PPD_OT_part_move,
+           PPD_OT_part_copy_ramp, PPD_OT_part_band, PPD_OT_part_auto, PPD_OT_shader_update,
+           PPD_OT_part_refresh, PPD_OT_part_ramp_popup, PPD_OT_part_ramp_sync, PPD_OT_band_edge)
 
 
 def register():

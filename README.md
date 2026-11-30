@@ -21,11 +21,23 @@ The .blend's file name is the **Central**. Everything follows from it and from t
 - A replaced file keeps one previous copy in `textures/_previous`.
 - Shift+D makes a new object with its own material and no textures; Alt+D stays an instance.
 
-## 01.Setup
-170 cm figure, list of set-up objects, **Setup Current**, **Create Setup Object** (RetopoFlow), **Check All Links**.
+## 0. iPad LiveLink
+Connect the iPad once per PC: **Start LiveLink**, scan the QR code (**Setup Guide** beside Stop shows every step). Files from the iPad that no object answers to are listed here: **Assign** or drop each.
+
+**Connection Details** (folds away): PC Address with the shared folder, the iPad User with its password, **Make iPad Login**, then the PC checks (Set Up This PC / Check Again). **Make iPad Login**: one Windows prompt makes a local Windows account (the **iPad User**, `ppdipad` unless you type another name) with a generated password, nothing to type. It can only open `PPD_Procreate` and cannot sign in at the PC. The panel shows the iPad User and its password on one line; the LiveLink page shows them to copy on the iPad, which logs in as Registered User with them (a Windows PIN never works over the network). The password is kept in Blender's config folder on this PC. **New iPad Password** gives it a new one; X removes the account.
+
+The address contains a key: do not share the QR code.
+
+The page, the QR code and the shared folder all use the PC's name (for example `AUCO.local`), so a new IP number changes nothing. If the iPad does not find the name, type the number into **PC Address**.
+
+## 1. Color & Texture
+Everything below works on the active set-up object, whose name heads this panel. A module switched off in Infos hides its step.
+
+### 1.1 Setup Object
+The file name with how many set-up objects it has and the 170 cm figure button beside it, the list of set-up objects, then **Setup Current** and **Check All Links** on one line. The X beside an object takes it out of the set-up objects (its material, outline and textures stay; Setup Current brings it back as it was).
 Setup adds `GN_SharpTubes` and a `MAT_` material with the nodes `PPD_ALB`, `PPD_NOR`, `PPD_SHD`, `PPD_TEX` and the object's own shader `NPR_<full name>`. An image node is linked into the shader only while it has an image. The add-on swaps the images on those four nodes and their links into the shader; the rest of the layout is yours.
 
-### The shader
+#### The shader
 | | |
 |---|---|
 | BASE | the split part's Mid color, flat |
@@ -39,40 +51,33 @@ Setup adds `GN_SharpTubes` and a `MAT_` material with the nodes `PPD_ALB`, `PPD_
 
 Files made with an older version: **Check All Links** builds the new shader; the split parts stay.
 
-## 02.Bake & Link Texture
-Per object: the Original, the Cage, and Bake ALB + NOR (Cycles, Selected to Active, on `uv_normal` or else the active UV map).
-
-## 03.LiveLink
-The four textures of each object (show, load, folder, reload) and its Procreate file.
-1. **Send to iPad** (one object, or **Send Selected to iPad**): the latest textures as one 8K PSD in `PPD_Procreate/To iPad`, also on the LiveLink page. From the top: `UV layout k<key>` 25 %, then the groups SHD (50 % gray, shown Overlay), TEX, ALB (transparent outside the UV islands), BASE (the parts' Mid, a guide), NOR (hidden).
-2. Procreate: Import > Files > `PPD_Procreate/To iPad`. Paint inside the groups; add as many layers as you like.
-3. Share > PSD > Save to Files > `PPD_Procreate` (or *Send to Blender* on the page). ALB, TEX, SHD and NOR come back merged; BASE is ignored.
-
-The canvas name carries the object's key, so renaming the object or the .blend does not lose the link. A renamed canvas is still found by the key in its UV layout layer. Versions are the artist's: Send to iPad again for a fresh canvas (after a rebake or a new UV), the old one stays on the iPad.
-
-**Rebake & Send** (beside Send to iPad): bakes ALB + NOR again from the Original (after a new UV or a change), then sends the fresh PSD.
-
-**iPad Setup**: Set Up This PC, then in the iPad account box (under the PC address) **Make Account in Terminal**: a PowerShell window asks for the password twice and makes a local Windows account (`ppdipad` unless you type another name) that can only open `PPD_Procreate` and cannot sign in at the PC. One Windows prompt; **Generated Password** does the same without typing. The panel and the LiveLink page show its name and password with Copy buttons; the iPad logs in as Registered User with them (a Windows PIN never works over the network). The password is kept in Blender's config folder on this PC. **Test Password** checks it on the PC; X removes the account.
-
-The address contains a key: do not share the QR code.
-
-The page, the QR code and the shared folder all use the PC's name (for example `AUCO.local`), so a new IP number changes nothing. If the iPad does not find the name, type the number into **Address**.
-
-## 04.Split Parts & Ramps
+### 1.2 Split Parts
 Edit Mode: select faces, **Add Split Part**. Each part, and the faces in no part, has a color bar: Shadow, Mid, High, and beside it Gloss (color and slider).
 - The main color (Mid) is first in the part's header; the button beside the name fills the ramp from the Concept Palette (without one, it estimates the shades from the main color).
+- **View switch (trial):** *1 Bar* (below), *2 Ramp* (a list like Vertex Groups: one line per part with No part last, + - and arrows beside it; the ramp button opens the bands on a real color ramp, Keep takes it over), *3 Style* (Shadow Amount / Highlight Size / Gloss Size for every part at once, or drag the edge on the model: bands show in plain colors, Tab next edge, Shift fine, click keeps, Esc undoes). All three edit the same part data; nothing extra is saved on the object.
 - Click a block for its color (with the eyedropper); drag a handle between two blocks left or right to move that border; + and - add or remove a shade (1 to 3).
 - Files made with an older version get the new shader by themselves when opened; colors already set in the bar stay.
 - Parts are one number per face (`PPD_PART`): a face is in one part only, the last one it was put in.
-- The copy button gives a part's colors to all the other parts; the refresh button rebuilds the shader.
+- The copy button gives a part's colors to all the other parts; the refresh button (end of the view switch) rebuilds the shader.
 
 **Concept Palette** (Image Editor, N, tab PPD, in View, UV and Paint mode): **Pick Colors** takes the picture that editor shows; choose how many colors. The main colors come out in a row, similar hues side by side, dark to light. Drag a swatch onto a ramp block to use it. Transparent pixels do not count.
 
-## 05.Unpacking
+### 1.3 Bake & Send
+**Source Mesh** (the Original), the Cage, and one button: **Bake & Send** bakes ALB + NOR (Cycles, Selected to Active, on `uv_normal` or else the active UV map), then sends the PSD. Without LiveLink it only bakes (**Bake ALB + NOR**); with nothing to bake from (no Source Mesh) it only sends (**Send to iPad**).
+1. **Bake & Send** (the active object): the latest textures as one 8K PSD in `PPD_Procreate/To iPad`, also on the LiveLink page. From the top: `UV layout k<key>` 25 %, then the groups SHD (50 % gray, shown Overlay), TEX, ALB (transparent outside the UV islands), BASE (the parts' Mid, a guide), NOR (hidden).
+2. Procreate: Import > Files > `PPD_Procreate/To iPad`. Paint inside the groups; add as many layers as you like.
+3. Share > PSD > Save to Files > `PPD_Procreate` (or *Send to Blender* on the page). ALB, TEX, SHD and NOR come back merged; BASE is ignored.
+
+The canvas name carries the object's key, so renaming the object or the .blend does not lose the link. A renamed canvas is still found by the key in its UV layout layer. Versions are the artist's: Bake & Send again for a fresh canvas (after a rebake or a new UV), the old one stays on the iPad.
+
+### 1.4 Textures
+The object's four textures: show one in the UV editor, load, open the folder, reload.
+
+### 1.5 Shader Settings
+
 How ALB and TEX were blended in Procreate (the group's mode and opacity, or those of its only layer), kept and applied in the shader. Inside a group, layers, masks, clipping masks, opacity and blend modes are merged when the PSD arrives.
 
-## 06.Quality of Life
-For all set-up objects or the selected ones (the active one counts): **Light Color**, **Outline** (viewport and render), **Exposure** and **True Colors** (Standard view instead of AgX, so the ramp colors show as picked), which layers show (BASE, ALB, TEX, NOR, SHD) and **Solo** for one layer flat. The details (PC checks, activity log) show only with the Infos debug switch.
+Then, for all set-up objects or the selected ones (the active one counts): **Light Color**, **Outline** (viewport and render), **Exposure** and **True Colors** (Standard view instead of AgX, so the ramp colors show as picked), which layers show (BASE, ALB, TEX, NOR, SHD) and **Solo** for one layer flat. The details (PC checks, activity log) show only with the Infos debug switch.
 **Clean Up Files** moves to the Recycle Bin what nothing uses any more: textures of objects that are gone, `_previous` copies, sent PSDs (off by default) and LiveLink's temp files. Only files named after this .blend are touched.
 
 ## Install
@@ -81,4 +86,4 @@ For all set-up objects or the selected ones (the active one counts): **Light Col
 ## Tests
 `blender -b --factory-startup -P tests/test_headless.py`, `tests/test_parts.py`, `tests/test_shader.py` (renders with EEVEE), `tests/test_unpacking.py` and `tests/test_palette.py`
 
-License: GPL-3.0-or-later. 03.LiveLink is based on Procreate Live Link 1.0.0 (GPL-3.0-or-later).
+License: GPL-3.0-or-later. 0. iPad LiveLink is based on Procreate Live Link 1.0.0 (GPL-3.0-or-later).

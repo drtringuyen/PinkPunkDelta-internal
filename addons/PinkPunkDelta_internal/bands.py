@@ -152,6 +152,83 @@ def copy_bands(src, dst):
     dst.border_2, dst.gloss_at = src.border_2, src.gloss_at
 
 
+def ramp_values(node):
+    """[(position, (r, g, b))] of a ramp node's stops, left to right: the first three only
+    (a part has 1-3 shades)."""
+    els = sorted(node.color_ramp.elements, key=lambda e: e.position)
+    return [(e.position, tuple(e.color[:3])) for e in els][:3]
+
+
+def ramp_matches(part):
+    """Whether the part's ramp node shows what the part's data says (False while the ramp
+    was edited straight on the node, e.g. in the ramp popup, and not taken over yet)."""
+    node = ramp(part.id_data, part.pid)
+    if node is None:
+        return True
+    have = ramp_values(node)
+    cols = idn.shade_colors(part)
+    pos = [0.0, part.border_1, part.border_2][:len(cols)]
+    if len(node.color_ramp.elements) != len(cols) or len(have) != len(cols):
+        return False
+    for (p, c), want_p, want_c in zip(have, pos, cols):
+        if abs(p - want_p) > 1e-3 or any(abs(a - b) > 1e-3 for a, b in zip(c, want_c)):
+            return False
+    return True
+
+
+def take_ramp(part):
+    """The part's ramp node, edited by hand, becomes the part's data: its stops left to
+    right are Shadow, Mid, High (one stop: Mid). The data stays the only thing saved; the
+    node is written again from it."""
+    node = ramp(part.id_data, part.pid)
+    if node is None:
+        return
+    have = ramp_values(node)
+    gloss_at, old_b2 = part.gloss_at, part.border_2
+    part.shades = len(have)
+    if len(have) == 1:
+        part.mid = have[0][1]
+    else:
+        part.shadow, part.mid = have[0][1], have[1][1]
+        if len(have) == 3:
+            part.high = have[2][1]
+        # borders: room first, so the order checks never push one
+        part.border_2 = 0.99
+        part.border_1 = min(max(have[1][0], 0.0), 0.98)
+        part.border_2 = have[2][0] if len(have) == 3 else old_b2   # kept for a High later
+    part.gloss_at = gloss_at
+    write_part(part)
+
+
+# while a tool shows where the bands fall: the ramps in these colors, not the parts' ones.
+# Written into the nodes only, never into the parts, and undone by write_part.
+BAND_COLORS = {1: [(0.5, 0.5, 0.5)],
+               2: [(0.05, 0.15, 0.8), (0.5, 0.5, 0.5)],
+               3: [(0.05, 0.15, 0.8), (0.5, 0.5, 0.5), (1.0, 0.75, 0.05)]}
+GLOSS_COLOR = (1.0, 0.05, 0.6)
+
+
+def show_bands(obj, on):
+    """Each part's ramp in plain band colors (Shadow blue, Mid gray, High yellow, Gloss
+    pink) or, with on False, in its own colors again."""
+    nt = obj.ppd.bands
+    if not ours(nt):
+        return
+    for p in idn.all_parts(obj):
+        node = nt.nodes.get(f"{TAG}RAMP_{p.pid}")
+        if node is None:
+            continue
+        if not on:
+            write_part(p)
+            continue
+        els = sorted(node.color_ramp.elements, key=lambda e: e.position)
+        for e, c in zip(els, BAND_COLORS[min(max(len(els), 1), 3)]):
+            e.color = (*c, 1.0)
+        gloss = nt.nodes.get(f"{TAG}GLOSS_{p.pid}")
+        if gloss is not None:
+            gloss.outputs[0].default_value = (*GLOSS_COLOR, 1.0)
+
+
 # ------------------------------------------------------------------ building
 def _interface(nt):
     want = [(n, s) for n, s, *_ in INPUTS]

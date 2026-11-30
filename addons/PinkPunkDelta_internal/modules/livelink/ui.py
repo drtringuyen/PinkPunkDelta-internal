@@ -2,24 +2,44 @@ import os
 
 import bpy
 
-from ... import identity as idn
 from ... import module_manager
-from ..bakenlink import ui as bake_ui
 from . import core, operators, pc, setup_ui
 
 
-def textures_loaded():
-    return module_manager.is_loaded("bakenlink")
+def draw_inbox(layout):
+    """Files the iPad sent that no object answers to: assign each one, or drop it."""
+    if not core.inbox:
+        return
+    box = layout.box()
+    box.label(text=f"Received, no object yet ({len(core.inbox)})", icon='IMPORT')
+    for it in core.inbox:
+        row = box.row(align=True)
+        row.label(text=it["stem"])
+        row.operator("ppd.inbox_assign", text="Assign", icon='LINKED').item_id = it["id"]
+        row.operator("ppd.inbox_drop", text="", icon='X').item_id = it["id"]
+
+
+def draw_sent(layout, o):
+    """Where the last PSD went and the linked canvas. Drawn in 1.3 Bake & Send under its
+    one Bake & Send button."""
+    path = core.sent(o)
+    if path:
+        sub = layout.row()
+        sub.active = False
+        sub.label(text=f"{core.OUTBOX}/{os.path.basename(path)}", icon='CHECKMARK')
+    if o.ppd.canvas:
+        layout.label(text=f"Canvas: {o.ppd.canvas}", icon='BRUSH_DATA')
 
 
 class PINKPUNKDELTA_INTERNAL_PT_Livelink(bpy.types.Panel):
-    bl_label = "03.LiveLink"
+    """Step 0: connect the iPad (once per PC)"""
+    bl_label = "0. iPad LiveLink"
     bl_idname = "PINKPUNKDELTA_INTERNAL_PT_livelink"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "PPD"
     bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_main"
-    bl_order = 2
+    bl_order = 0
 
     def draw(self, context):
         layout = self.layout
@@ -30,64 +50,30 @@ class PINKPUNKDELTA_INTERNAL_PT_Livelink(bpy.types.Panel):
             row = box.row()
             row.label(text="Listening", icon='CHECKMARK')
             row.operator("ppd.link_stop", icon='PAUSE')
-            box.template_icon(icon_value=operators.qr_icon(), scale=9.0)
-            row = box.row(align=True)
-            row.operator("ppd.link_qr", icon='FULLSCREEN_ENTER')
-            row.operator("ppd.link_copy", text="Copy", icon='COPYDOWN')
             row.operator("ppd.link_guide", icon='HELP')
-            col = box.column(align=True)
-            col.label(text="Only if the iPad cannot find this PC by name:", icon='INFO')
+            box.template_icon(icon_value=operators.qr_icon(), scale=9.0)
+
+        # what the iPad connects with, folded away once it is set up
+        header, body = layout.panel("PPD_LINK_CONNECTION", default_closed=False)
+        header.label(text="Connection Details", icon='LINKED')
+        if body is not None:
+            box = body.box()
+            col = box.column(align=True)    # the lines touch: no gap between them
+            # the PC's address for the iPad (typed only if the iPad cannot find it by name -
+            # see its tooltip), then the shared folder, a click opens it
+            sp = col.split(factor=0.28, align=True)
+            sp.label(text="PC Address")
+            r = sp.row(align=True)
             try:
-                col.prop(context.window_manager, "ppd_link_host", text="PC Address",
-                         placeholder=core.pc_name())
+                r.prop(context.window_manager, "ppd_link_host", text="",
+                       placeholder=core.pc_name())
             except TypeError:           # a Blender without placeholders
-                col.prop(context.window_manager, "ppd_link_host", text="PC Address")
-            r = box.row(align=True)
-            r.label(text=core.watch_folder(), icon='FILE_FOLDER')
-            r.operator("ppd.open_share", text="", icon='FOLDER_REDIRECT')
-        if pc.supported():
-            setup_ui.draw_account(layout, context)
-        if textures_loaded():
-            bake_ui.draw_busy(layout)
-
-        if core.inbox:
-            box = layout.box()
-            box.label(text=f"Received, no object yet ({len(core.inbox)})", icon='IMPORT')
-            for it in core.inbox:
-                row = box.row(align=True)
-                row.label(text=it["stem"])
-                row.operator("ppd.inbox_assign", text="Assign", icon='LINKED').item_id = it["id"]
-                row.operator("ppd.inbox_drop", text="", icon='X').item_id = it["id"]
-
-        row = layout.row()
-        row.operator("ppd.prepare_psd", text="Send Selected to iPad", icon='EXPORT')
-        textures = module_manager.is_loaded("bakenlink")
-        for o in sorted(idn.objects(), key=lambda o: o.name):
-            header, body = layout.panel("PPD_LINK_" + o.ppd.key, default_closed=False)
-            header.label(text=o.name, icon='MESH_DATA')
-            if body is None:
-                continue
-            col = body.box().column(align=True)
-            for k in idn.KINDS:
-                if textures:
-                    bake_ui.draw_texture(col, o, k)
-                else:
-                    img = idn.image(o, k)
-                    col.label(text=f"{k}  {img.name if img else '(none yet)'}")
-            row = col.row(align=True)
-            row.operator("ppd.prepare_psd", icon='EXPORT').object_name = o.name
-            if textures:
-                sub = row.row(align=True)
-                sub.enabled = o.ppd.original is not None
-                op = sub.operator("ppd.bake", text="Rebake & Send", icon='RENDER_STILL')
-                op.object_name, op.send = o.name, True
-            path = core.sent(o)
-            if path:
-                sub = col.row()
-                sub.active = False
-                sub.label(text=f"{core.OUTBOX}/{os.path.basename(path)}", icon='CHECKMARK')
-            if o.ppd.canvas:
-                col.label(text=f"Canvas: {o.ppd.canvas}", icon='BRUSH_DATA')
+                r.prop(context.window_manager, "ppd_link_host", text="")
+            r.operator("ppd.open_share", text=core.watch_folder(), icon='FILE_FOLDER')
+            if pc.supported():
+                setup_ui.draw_account(col, box, context)
+            setup_ui.draw_pc_setup(box, context)    # is this PC ready for the iPad
+        draw_inbox(layout)              # what came from the iPad without an object yet
 
         if setup_ui.debug(context):
             col = layout.box().column(align=True)

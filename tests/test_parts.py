@@ -164,6 +164,45 @@ def run():
     bpy.ops.ppd.part_copy_ramp(pid=1)
     ok(stops(o, 2) == stops(o, 1) and tuple(d.parts[1].gloss) == (1, 1, 0), "copy to all parts")
 
+    print("ramp popup: the node edited by hand, then kept or put back")
+    r = bands.ramp(o, 1).color_ramp
+    r.elements[1].position, r.elements[1].color = 0.4, (0, 0.5, 0, 1)
+    ok(not bands.ramp_matches(door), "an edited ramp is noticed")
+    bpy.ops.ppd.part_ramp_sync(pid=1, revert=True)
+    ok(bands.ramp_matches(door) and abs(door.border_1 - 0.2) < 1e-6, "Undo: the data wins")
+    r.elements[1].position, r.elements[1].color = 0.4, (0, 0.5, 0, 1)
+    r.elements.remove(r.elements[2])
+    bpy.ops.ppd.part_ramp_sync(pid=1)
+    ok(door.shades == 2 and abs(door.border_1 - 0.4) < 1e-4 and
+       tuple(round(c, 3) for c in door.mid) == (0, 0.5, 0) and bands.ramp_matches(door),
+       "Keep: the ramp becomes the part's data")
+    door.shades = 3
+    ok(abs(door.border_2 - 0.6) < 1e-4, "High comes back where it was")
+    door.mid = (0.5, 0, 0)
+
+    print("style view: the sliders are the parts' own borders")
+    from PinkPunkDelta_internal.modules.parts import views
+    v = bpy.context.scene.ppd_ramp_view
+    v.shadow = 0.35
+    v.high = 0.25
+    v.gloss = 0.1
+    ok(all(abs(p.border_1 - 0.35) < 1e-4 and abs(p.border_2 - 0.75) < 1e-4 and
+           abs(p.gloss_at - 0.9) < 1e-4 for p in idn.all_parts(o)), "set for every part")
+    ok(not views.differ(o), "all the same")
+    v.shades = 2
+    ok(all(p.shades == 2 for p in idn.all_parts(o)), "shades for every part")
+    v.shades = 3
+    ok("ppd_ramp_view" not in o.keys() and "ppd_ramp_view" not in o.ppd.keys(),
+       "nothing new saved on the object")
+
+    print("bands preview: nodes only, the parts untouched")
+    before = stops(o, 1)
+    bands.show_bands(o, True)
+    ok(stops(o, 1) != before and stops(o, 1)[0][1] == (0.05, 0.15, 0.8), "plain band colors")
+    ok(tuple(round(c, 3) for c in door.shadow) == (0.1, 0, 0), "the part keeps its colors")
+    bands.show_bands(o, False)
+    ok(stops(o, 1) == before, "and back")
+
     print("the panel draws")
 
     class Layout:       # takes every layout call: what fails is the panel's own code
@@ -180,13 +219,16 @@ def run():
             return self, self
     panel = type("P", (), {"layout": Layout()})()
     from PinkPunkDelta_internal.modules.parts.ui import PINKPUNKDELTA_INTERNAL_PT_Parts as PT
-    try:
-        PT.draw(panel, bpy.context)
-        drew = True
-    except Exception:
-        traceback.print_exc()
-        drew = False
-    ok(drew, "04.Split Parts draws without an error")
+    for mode in ('BAR', 'RAMP', 'STYLE'):
+        bpy.context.scene.ppd_ramp_view.mode = mode
+        try:
+            PT.draw(panel, bpy.context)
+            drew = True
+        except Exception:
+            traceback.print_exc()
+            drew = False
+        ok(drew, f"1.2 Split Parts draws without an error ({mode})")
+    bpy.context.scene.ppd_ramp_view.mode = 'BAR'
 
     print("blending from Procreate")
     d.tex_blend, d.tex_opacity = 'MULTIPLY', 0.5

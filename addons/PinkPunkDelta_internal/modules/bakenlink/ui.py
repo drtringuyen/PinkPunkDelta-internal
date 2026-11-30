@@ -3,6 +3,7 @@ import os
 import bpy
 
 from ... import identity as idn
+from ... import module_manager
 from . import bake, operators
 
 ICON = {"ALB": 'IMAGE_RGB', "NOR": 'NORMALS_FACE', "SHD": 'SHADING_RENDERED',
@@ -56,45 +57,85 @@ def draw_texture(layout, obj, kind):
     op(row, "ppd.reload_texture", 'FILE_REFRESH')
 
 
-class PINKPUNKDELTA_INTERNAL_PT_Bakenlink(bpy.types.Panel):
-    bl_label = "02.Bake & Link Texture"
-    bl_idname = "PINKPUNKDELTA_INTERNAL_PT_bakenlink"
+def draw_bake(layout, o, send=False):
+    """[Source Mesh][picker][cage], then one button: Bake & Send (bake ALB + NOR, then the
+    PSD to the iPad) with LiveLink on, else Bake ALB + NOR."""
+    sp = layout.split(factor=0.28)
+    sp.label(text="Source Mesh")
+    row = sp.row(align=True)
+    row.prop(o.ppd, "original", text="")
+    sub = row.row(align=True)
+    sub.ui_units_x = 5
+    sub.prop(o.ppd, "cage")
+    why = bake.problem(o)
+    row = layout.row(align=True)
+    if why and send:        # nothing to bake from: the one button only sends what is there
+        row.operator("ppd.prepare_psd", text="Send to iPad", icon='EXPORT').object_name = o.name
+        return
+    row.enabled = not why
+    op = row.operator("ppd.bake", text=why or ("Bake & Send" if send else "Bake ALB + NOR"),
+                      icon='RENDER_STILL')
+    op.object_name, op.send = o.name, send
+
+
+def _object(layout):
+    """The active set-up object, or None with a hint in its place."""
+    o = idn.active(bpy.context)
+    if o is None:
+        text = "Select a set-up object" if idn.objects() else "Set up an object in 1.1 first"
+        layout.label(text=text, icon='INFO')
+    return o
+
+
+class _Step(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "PPD"
-    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_main"
-    bl_order = 1
+    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_color"
+
+
+class PINKPUNKDELTA_INTERNAL_PT_Bakenlink(_Step):
+    """1.3: bake ALB + NOR from the Source Mesh, send the PSD to the iPad"""
+    bl_label = "1.3 Bake & Send"
+    bl_idname = "PINKPUNKDELTA_INTERNAL_PT_bakenlink"
+    bl_order = 2
 
     def draw(self, context):
         layout = self.layout
-        objs = sorted(idn.objects(), key=lambda o: o.name)
         draw_busy(layout)
-        if not objs:
-            layout.label(text="Set up an object in 01 first", icon='INFO')
+        o = _object(layout)
+        if o is None:
             return
-        for o in objs:
-            header, body = layout.panel("PPD_BAKE_" + o.ppd.key, default_closed=False)
-            header.label(text=o.name, icon='MESH_DATA')
-            if body is None:
-                continue
-            box = body.box()
-            row = box.row(align=True)
-            row.prop(o.ppd, "original", text="")
-            sub = row.row(align=True)
-            sub.ui_units_x = 5
-            sub.prop(o.ppd, "cage")
-            why = bake.problem(o)
-            row = box.row(align=True)
-            row.enabled = not why
-            op = row.operator("ppd.bake", text=why or "Bake ALB + NOR", icon='RENDER_STILL')
-            op.object_name = o.name
-        if len(objs) > 1:
-            layout.operator("ppd.bake", text="Bake All", icon='RENDER_STILL').object_name = ""
+        link = module_manager.is_loaded("livelink")
+        draw_bake(layout, o, send=link)
+        if link:
+            from ..livelink import ui as link_ui
+            link_ui.draw_sent(layout, o)
+
+
+class PINKPUNKDELTA_INTERNAL_PT_Textures(_Step):
+    """1.4: the object's textures: show, load, open the folder, reload"""
+    bl_label = "1.4 Textures"
+    bl_idname = "PINKPUNKDELTA_INTERNAL_PT_textures"
+    bl_order = 3
+
+    def draw(self, context):
+        o = _object(self.layout)
+        if o is None:
+            return
+        col = self.layout.box().column(align=True)
+        for k in idn.KINDS:
+            draw_texture(col, o, k)
+
+
+CLASSES = (PINKPUNKDELTA_INTERNAL_PT_Bakenlink, PINKPUNKDELTA_INTERNAL_PT_Textures)
 
 
 def register():
-    bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_PT_Bakenlink)
+    for c in CLASSES:
+        bpy.utils.register_class(c)
 
 
 def unregister():
-    bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_PT_Bakenlink)
+    for c in reversed(CLASSES):
+        bpy.utils.unregister_class(c)

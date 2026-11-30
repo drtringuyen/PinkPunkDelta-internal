@@ -99,6 +99,7 @@ class PPD_ObjectData(bpy.types.PropertyGroup):
     cage: FloatProperty(name="Cage", default=0.02, min=0.0, soft_max=0.5, subtype='DISTANCE',
                         description="How far outside the surface the bake rays start")
     parts: CollectionProperty(type=PPD_Part)
+    active_pid: IntProperty(name="Active Part", default=0)  # the list's highlighted part (0: No part)
     base: PointerProperty(type=PPD_Part)                    # the faces in no part
     bands: PointerProperty(type=bpy.types.NodeTree)         # its own NPR_<full name>
     npr_source: PointerProperty(type=bpy.types.NodeTree)    # unused since the shader v2
@@ -138,6 +139,13 @@ def central():
 def objects():
     return [o for o in bpy.data.objects
             if o.type == 'MESH' and o.library is None and o.ppd.is_setup]
+
+
+def active(context):
+    """The active object if it is a set-up one, else None."""
+    o = getattr(context, "active_object", None)
+    return o if o is not None and o.type == 'MESH' and o.library is None \
+        and o.ppd.is_setup else None
 
 
 def safe_part(name):
