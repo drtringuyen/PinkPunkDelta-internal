@@ -17,7 +17,7 @@ The .blend's file name is the **Central**. Everything follows from it and from t
 
 - A rename takes the material, images and files along.
 - Saving under another file name renames everything. Textures are copied while the old .blend exists, moved when it is gone.
-- **Check All Links** checks and corrects it all, and scales textures that are not 8K.
+- **Check All Links** checks and corrects it all, and scales textures that are not 8K. It also puts every face back on the object's own material (Setup Current does too): a face on another material shows none of the add-on's colors or Layers.
 - A replaced file keeps one previous copy in `textures/_previous`.
 - Shift+D makes a new object with its own material and no textures; Alt+D stays an instance.
 
@@ -76,7 +76,7 @@ The object's four textures: show one in the UV editor, load, open the folder, re
 
 ### 1.5 Shader Settings
 
-How ALB and TEX were blended in Procreate (the group's mode and opacity, or those of its only layer), kept and applied in the shader. Inside a group, layers, masks, clipping masks, opacity and blend modes are merged when the PSD arrives.
+How ALB and TEX were blended in Procreate (the group's mode and opacity, or those of its only layer), kept and applied in the shader. Inside a group, layers, masks, clipping masks, opacity and blend modes are merged when the PSD arrives, with every layer and group turned on: one hidden on the iPad still counts.
 
 Then, for all set-up objects or the selected ones (the active one counts): **Light Color**, **Outline** (viewport and render), **Exposure** and **True Colors** (Standard view instead of AgX, so the ramp colors show as picked), which layers show (BASE, ALB, TEX, NOR, SHD) and **Solo** for one layer flat. The details (PC checks, activity log) show only with the Infos debug switch.
 **Clean Up Files** moves to the Recycle Bin what nothing uses any more: textures of objects that are gone, `_previous` copies, sent PSDs (off by default) and LiveLink's temp files. Only files named after this .blend are touched.

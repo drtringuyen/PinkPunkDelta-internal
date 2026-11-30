@@ -25,6 +25,7 @@ def setup_object(obj):
         obj.data = obj.data.copy()      # its material is its own
     material.ensure_gn(obj)
     links.sync_object(obj)
+    material.faces_onto_own(obj)    # faces left on an older material would show none of ours
 
 
 class PPD_OT_gizmo(bpy.types.Operator):

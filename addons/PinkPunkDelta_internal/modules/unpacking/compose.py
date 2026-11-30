@@ -2,7 +2,8 @@
 LiveLink server's threads.
 
 Inside a texture's group (ALB, NOR, TEX or SHD) everything is merged so it looks as it did in
-Procreate: hidden layers are left out; masks, clipping masks, opacity and blend modes are
+Procreate, with every layer turned on (one hidden on the iPad by mistake would lose the
+painting); masks, clipping masks, opacity and blend modes are
 applied. The group itself - its blend mode and opacity against what lies below it - is not
 applied: the image comes out plain and those two settings are handed back, for Blender to
 apply in the shader. A group that only holds one layer hands back that layer's mode and
@@ -438,12 +439,10 @@ class Merger:
             while i < len(items) and items[i].clip and not items[i].group:
                 clipped.append(items[i])
                 i += 1
-            if not base.visible:
-                continue
+            # hidden or not: every layer and group counts (see the docstring above)
             px = self.node(base, y0, y1)
             for c in clipped:
-                if c.visible:
-                    composite(px, self.psd.pixels(c, y0, y1), c.blend, c.opacity / 255, atop=True)
+                composite(px, self.psd.pixels(c, y0, y1), c.blend, c.opacity / 255, atop=True)
             mode, opacity = (override or {}).get(id(base), (base.blend, base.opacity / 255))
             composite(out, px, mode, opacity)
         return out
@@ -458,7 +457,7 @@ def plan(psd, kind):
     remember = (root.blend, root.opacity / 255)
     override = {}
     if root.group:
-        shown = [c for c in root.children if c.visible]
+        shown = list(root.children)     # every layer counts, hidden or not
         if remember[0] in ("norm", "pass") and remember[1] >= 1.0 and len(shown) == 1 \
                 and not shown[0].group and not shown[0].clip:
             only = shown[0]

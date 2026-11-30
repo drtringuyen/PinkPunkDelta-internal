@@ -75,6 +75,7 @@ def run():
     half = flat((0, 255, 0))
     half[:, N // 2:, 3] = 0                                  # left half painted
     hidden = flat((255, 255, 0))
+    hidden[:, :N // 2, 3] = 0                                # right half painted, hidden
     data = write([
         {"name": "UV layout k3f9a2c", "px": flat((0, 0, 0), 64), "opacity": 64},
         {"name": "SHD", "children": [{"name": "SHD", "px": gray, "blend": "mul "}]},
@@ -96,6 +97,8 @@ def run():
     ok(near(shd[5, 5], (128, 128, 128, 255)), f"Multiply on nothing is the layer {shd[5, 5]}")
     tex = load(found["TEX"]["path"])
     ok(near(tex[5, 5], (128, 0, 127, 255)), f"layer opacity is merged {tex[5, 5]}")
+    ok(near(tex[5, N - 5], (255, 255, 0, 255)),
+       f"a layer hidden on the iPad is unpacked too {tex[5, N - 5]}")
     ok(found["TEX"]["blend"] == "MIX" and abs(found["TEX"]["opacity"] - 128 / 255) < 1e-6,
        "the group's opacity is handed back, not merged")
     alb = load(found["ALB"]["path"])

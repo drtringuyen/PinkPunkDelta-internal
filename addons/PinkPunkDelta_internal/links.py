@@ -237,6 +237,9 @@ def problems():
             seen[d.material] = o.name
             if d.material not in [s.material for s in o.material_slots]:
                 out.append((o.name, "its material is not on the object"))
+            n = material.foreign_faces(o)
+            if n:
+                out.append((o.name, f"{n} faces show another material"))
             for k in idn.KINDS:
                 n = d.material.node_tree.nodes.get(material.node_name(k))
                 if n is None:
@@ -276,6 +279,7 @@ def check_and_fix():
     else:
         sync_all()
     for o in idn.objects():
+        material.faces_onto_own(o)      # a face on another material shows none of ours
         try:
             bands.fix(o)
         except RuntimeError as e:

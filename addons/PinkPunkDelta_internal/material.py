@@ -158,6 +158,44 @@ def ensure(obj):
     return d.material
 
 
+def _face_slots(obj):
+    """(material index of every face, the slot index of obj's own material) or None."""
+    import numpy as np
+    d = obj.ppd
+    me = obj.data
+    own = [i for i, s in enumerate(obj.material_slots) if s.material == d.material]
+    if d.material is None or not own or me is None or obj.mode == 'EDIT':
+        return None
+    idx = np.empty(len(me.polygons), np.int32)
+    me.polygons.foreach_get("material_index", idx)
+    return idx, own[0]
+
+
+def foreign_faces(obj):
+    """How many faces show another material than obj's own (it is the only one the add-on
+    colors: split parts are a face attribute, not materials)."""
+    got = _face_slots(obj)
+    if got is None:
+        return 0
+    idx, own = got
+    return int((idx != own).sum())
+
+
+def faces_onto_own(obj):
+    """Every face onto obj's own material. Returns how many moved. Only from operators with
+    undo (Setup Current, Check All Links): never from the rename timer."""
+    got = _face_slots(obj)
+    if got is None:
+        return 0
+    idx, own = got
+    n = int((idx != own).sum())
+    if n:
+        idx[:] = own
+        obj.data.polygons.foreach_set("material_index", idx)
+        obj.data.update()
+    return n
+
+
 def ensure_gn(obj):
     if any(m.type == 'NODES' and m.node_group and m.node_group.name == GN
            for m in obj.modifiers):
