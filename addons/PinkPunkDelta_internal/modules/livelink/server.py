@@ -85,31 +85,40 @@ class LinkServer:
 
     def receive(self, stem, ext, data):
         """One received file, unpacked in this thread so Blender does not freeze on it."""
-        item = {"stem": stem, "psd": ext == ".psd", "files": {}, "note": "", "blend": {}}
         if ext == ".psd":
-            found, unused, _size = compose.extract(data, KINDS, self.stage)
-            item["key"] = uv_key(data)
-            for kind, f in found.items():
-                if not f["path"]:
-                    item["note"] += f" {kind} is empty, its file was kept."
-                    continue
-                item["files"][kind] = f["path"]
-                if kind in ("ALB", "TEX"):
-                    item["blend"][kind] = (f["blend"], f["opacity"],
-                                           compose.MODE_LABEL.get(f["mode"], f["mode"]))
-            if unused:
-                item["note"] += " Not used: " + ", ".join(unused[:4]) + \
-                    " (put it in the ALB, TEX, SHD or NOR group)."
-            if not found:
-                return f"⚠ {stem}: no group named ALB, TEX, SHD or NOR"
-            if not item["files"]:
-                return f"⚠ {stem}:{item['note']}"
+            item, problem = unpack_psd(stem, data, self.stage)
+            if problem:
+                return problem
         else:
+            item = {"stem": stem, "psd": False, "files": {}, "note": "", "blend": {}}
             path = self.stage(ext)
             with open(path, "wb") as f:
                 f.write(data)
             item["files"][""] = path        # the kind comes from its name
         return self.submit(item)
+
+
+def unpack_psd(stem, data, stage):
+    """A PSD's ALB / NOR / TEX / SHD groups as image files (stage(ext) gives each a path).
+    Returns (item, '') or (None, the warning). Also used by the Receive button."""
+    item = {"stem": stem, "psd": True, "files": {}, "note": "", "blend": {}}
+    found, unused, _size = compose.extract(data, KINDS, stage)
+    item["key"] = uv_key(data)
+    for kind, f in found.items():
+        if not f["path"]:
+            item["note"] += f" {kind} is empty, its file was kept."
+            continue
+        item["files"][kind] = f["path"]
+        if kind in ("ALB", "TEX"):
+            item["blend"][kind] = (f["blend"], f["opacity"],
+                                   compose.MODE_LABEL.get(f["mode"], f["mode"]))
+    if unused:
+        item["note"] += " Not used: " + ", ".join(unused[:4]) +             " (put it in the ALB, TEX, SHD or NOR group)."
+    if not found:
+        return None, f"⚠ {stem}: no group named ALB, TEX, SHD or NOR"
+    if not item["files"]:
+        return None, f"⚠ {stem}:{item['note']}"
+    return item, ""
 
 
 class _Server(ThreadingHTTPServer):

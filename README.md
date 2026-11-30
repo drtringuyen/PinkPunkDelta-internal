@@ -64,9 +64,10 @@ Edit Mode: select faces, **Add Split Part**. Each part, and the faces in no part
 
 ### 1.3 Bake & Send
 **Source Mesh** (the Original), the Cage, and one button: **Bake & Send** bakes ALB + NOR (Cycles, Selected to Active, on `uv_normal` or else the active UV map), then sends the PSD. Without LiveLink it only bakes (**Bake ALB + NOR**); with nothing to bake from (no Source Mesh) it only sends (**Send to iPad**).
+**Receive** (beside it) unpacks the object's newest PSD in `PPD_Procreate` right away, for when LiveLink did not pick it up (stopped, or it failed); the button is greyed out until such a PSD is there (and has not been written to for 2 seconds). LiveLink also starts again by itself after the add-on is reloaded, if it was running.
 1. **Bake & Send** (the active object): the latest textures as one 8K PSD in `PPD_Procreate/To iPad`, also on the LiveLink page. From the top: `UV layout k<key>` 25 %, then the groups SHD (50 % gray, shown Overlay), TEX, ALB (transparent outside the UV islands), BASE (the parts' Mid, a guide), NOR (hidden).
 2. Procreate: Import > Files > `PPD_Procreate/To iPad`. Paint inside the groups; add as many layers as you like.
-3. Share > PSD > Save to Files > `PPD_Procreate` (or *Send to Blender* on the page). ALB, TEX, SHD and NOR come back merged; BASE is ignored.
+3. Share > PSD > Save to Files > `PPD_Procreate` (or *Send to Blender* on the page). ALB, TEX, SHD and NOR come back merged; BASE is ignored. The imported PSD is moved to `PPD_Procreate/Received` (the newest of each name), not deleted.
 
 The canvas name carries the object's key, so renaming the object or the .blend does not lose the link. A renamed canvas is still found by the key in its UV layout layer. Versions are the artist's: Bake & Send again for a fresh canvas (after a rebake or a new UV), the old one stays on the iPad.
 

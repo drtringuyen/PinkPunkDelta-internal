@@ -200,8 +200,41 @@ class PPD_OT_inbox_drop(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class PPD_OT_receive_psd(bpy.types.Operator):
+    """Unpack this object's newest PSD from the PPD_Procreate folder now, when LiveLink did not (stopped, or it failed). Only on when there is one"""
+    bl_idname = "ppd.receive_psd"
+    bl_label = "Receive"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    object_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        if not bpy.data.filepath:
+            cls.poll_message_set("Save the .blend first")
+            return False
+        return True
+
+    def execute(self, context):
+        obj = bpy.data.objects.get(self.object_name)
+        path = core.newest_psd(obj, fresh=True) if obj is not None else ""
+        if not path:
+            self.report({'WARNING'}, "No PSD of this object in PPD_Procreate")
+            return {'CANCELLED'}
+        context.window.cursor_set('WAIT')
+        try:
+            msg = core.receive_file(obj, path)
+        except Exception as e:
+            msg = f"⚠ {os.path.basename(path)}: {e}"
+            core.log(msg)
+        finally:
+            context.window.cursor_set('DEFAULT')
+        self.report({'INFO'} if msg.startswith("✓") else {'WARNING'}, msg.lstrip("✓⚠ "))
+        return {'FINISHED'} if msg.startswith("✓") else {'CANCELLED'}
+
+
 CLASSES = (PPD_OT_link_start, PPD_OT_link_stop, PPD_OT_link_qr, PPD_OT_link_copy, PPD_OT_link_guide,
-           PPD_OT_prepare_psd, PPD_OT_inbox_assign, PPD_OT_inbox_drop)
+           PPD_OT_prepare_psd, PPD_OT_receive_psd, PPD_OT_inbox_assign, PPD_OT_inbox_drop)
 
 
 def register():
@@ -213,10 +246,29 @@ def register():
                                        "192.168.178.5, only when the iPad does not find the name")
     for c in CLASSES:
         bpy.utils.register_class(c)
+    # running before the add-on was reloaded (install.py, a module switch): on again. Kept in
+    # driver_namespace, which lives as long as Blender does - a new Blender starts it stopped
+    if bpy.app.driver_namespace.pop(_RESUME, False):
+        bpy.app.timers.register(_resume, first_interval=0.5)
+
+
+_RESUME = "ppd_livelink_resume"
+
+
+def _resume():
+    """Start LiveLink again after a reload. Starts the server only, changes no data."""
+    try:
+        core.start()
+    except Exception as e:
+        core.log(f"LiveLink did not start again: {e}")
+    return None
 
 
 def unregister():
     global _previews
+    bpy.app.driver_namespace[_RESUME] = core.server is not None
+    if bpy.app.timers.is_registered(_resume):
+        bpy.app.timers.unregister(_resume)
     core.stop()
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

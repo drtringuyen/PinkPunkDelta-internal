@@ -237,6 +237,74 @@ def receive(item):
     return f"⏳ '{item['stem']}' is new: pick its object in Blender (03.LiveLink)"
 
 
+_psd_cache = {}     # object name -> (time, path): the panel asks on every redraw
+
+
+def newest_psd(obj, fresh=False):
+    """The newest PSD in the PPD_Procreate folder that is obj's (by the key or the name in its
+    file name, as the watcher finds it), '' when none. Looked up at most once a second."""
+    if obj is None:
+        return ""
+    now = time.time()
+    hit = _psd_cache.get(obj.name)
+    if not fresh and hit and now - hit[0] < 1.0:
+        return hit[1]
+    path = _newest_psd(obj)
+    _psd_cache[obj.name] = (now, path)
+    return path
+
+
+def _newest_psd(obj):
+    try:
+        folder = watch_folder()
+    except OSError:
+        return ""
+    hits = []
+    for e in os.scandir(folder):
+        if not e.is_file() or not e.name.lower().endswith(".psd") or e.name.startswith((".", "~")):
+            continue
+        stem = os.path.splitext(e.name)[0]
+        mtime = e.stat().st_mtime
+        if time.time() - mtime < 2.0:      # the iPad may still be writing it
+            continue
+        if any(find_object(n) == obj for n in watch.names_of(stem)):
+            hits.append((mtime, e.path))
+    return max(hits)[1] if hits else ""
+
+
+def receive_file(obj, path):
+    """Unpack the PSD at path into obj (None: the object its name or UV layer is for), now, in
+    Blender's thread - the Receive button, for when LiveLink did not. Returns the message."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    with open(path, "rb") as f:
+        data = f.read()
+    staging = os.path.join(bpy.app.tempdir or os.environ.get("TEMP", "."), "ppd_receive")
+    os.makedirs(staging, exist_ok=True)
+    try:
+        item, problem = srv.unpack_psd(stem, data,
+                                       lambda ext: os.path.join(staging, uuid.uuid4().hex + ext))
+        if problem:
+            log(problem)
+            return problem
+        target = obj or find_object(stem, item.get("key", ""))
+        if target is None:
+            drop(item)
+            msg = f"⚠ {stem}.psd: no object of that name in this .blend"
+            log(msg)
+            return msg
+        msg = deliver(target, item)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    folder = os.path.normcase(os.path.abspath(watch_folder()))
+    if os.path.normcase(os.path.dirname(os.path.abspath(path))) == folder:
+        try:
+            watch.keep(path)    # done: into Received, as the watcher does
+        except OSError:
+            pass
+    _psd_cache.clear()
+    return msg
+
+
 def match(link, stem, key=""):
     """For the watcher's thread: the full name of the object a file is for, '' when none.
     Reads only what publish() left on the server."""

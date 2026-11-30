@@ -69,13 +69,21 @@ def draw_bake(layout, o, send=False):
     sub.prop(o.ppd, "cage")
     why = bake.problem(o)
     row = layout.row(align=True)
+    if send:                # [Bake & Send][Receive]: Receive unpacks a PSD LiveLink missed
+        row = row.split(factor=0.7, align=True)
+    left = row.row(align=True)
     if why and send:        # nothing to bake from: the one button only sends what is there
-        row.operator("ppd.prepare_psd", text="Send to iPad", icon='EXPORT').object_name = o.name
-        return
-    row.enabled = not why
-    op = row.operator("ppd.bake", text=why or ("Bake & Send" if send else "Bake ALB + NOR"),
-                      icon='RENDER_STILL')
-    op.object_name, op.send = o.name, send
+        left.operator("ppd.prepare_psd", text="Send to iPad", icon='EXPORT').object_name = o.name
+    else:
+        left.enabled = not why
+        op = left.operator("ppd.bake", text=why or ("Bake & Send" if send else "Bake ALB + NOR"),
+                           icon='RENDER_STILL')
+        op.object_name, op.send = o.name, send
+    if send:                # on only when this object's PSD is waiting in PPD_Procreate
+        from ..livelink import core as link_core
+        sub = row.row(align=True)
+        sub.enabled = bool(link_core.newest_psd(o))
+        sub.operator("ppd.receive_psd", text="Receive", icon='IMPORT').object_name = o.name
 
 
 def _object(layout):

@@ -1,5 +1,5 @@
 """Watches the PPD_Procreate folder of this PC: a PSD the iPad saves there (Procreate: Share > PSD >
-Save to Files) is imported like an upload and then removed - the artwork stays in Procreate.
+Save to Files) is imported like an upload and then moved to PPD_Procreate/Received - the artwork stays in Procreate.
 Runs in a thread and never touches bpy."""
 import json
 import os
@@ -17,6 +17,17 @@ def folder():
     path = os.path.join(os.environ.get("SystemDrive", os.path.expanduser("~")) + os.sep, FOLDER)
     os.makedirs(path, exist_ok=True)
     return path
+
+
+RECEIVED = "Received"
+
+
+def keep(path):
+    """An imported PSD goes to PPD_Procreate/Received (the newest of a name replaces the older
+    one) instead of being deleted: to look into it, or to take it in again."""
+    dest = os.path.join(os.path.dirname(path), RECEIVED)
+    os.makedirs(dest, exist_ok=True)
+    os.replace(path, os.path.join(dest, os.path.basename(path)))
 
 
 def names_of(stem):
@@ -131,6 +142,6 @@ class Watcher:
             try:
                 st = os.stat(path)
                 if [round(st.st_mtime, 2), st.st_size] == stamp:    # not saved again meanwhile
-                    os.remove(path)
+                    keep(path)
             except OSError:
                 pass                        # still open on the iPad: it is not imported again
