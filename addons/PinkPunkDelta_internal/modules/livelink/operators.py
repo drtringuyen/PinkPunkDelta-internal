@@ -93,7 +93,7 @@ class PPD_OT_link_guide(bpy.types.Operator):
 
 
 class PPD_OT_prepare_psd(bpy.types.Operator):
-    """Send the latest UV layout, BASE, ALB, TEX, SHD and NOR as one 8K PSD to the iPad:
+    """Send the latest UV layout, BASE, ALB, TEX, SHD and NOR as one PSD (8K or 4K) to the iPad:
     PPD_Procreate > To iPad (Procreate: Import), also on the LiveLink page"""
     bl_idname = "ppd.prepare_psd"
     bl_label = "Send to iPad"
@@ -237,6 +237,18 @@ CLASSES = (PPD_OT_link_start, PPD_OT_link_stop, PPD_OT_link_qr, PPD_OT_link_copy
            PPD_OT_prepare_psd, PPD_OT_receive_psd, PPD_OT_inbox_assign, PPD_OT_inbox_drop)
 
 
+SIZE_ITEMS = [("8192", "8K", "8192 x 8192: full size", 8192),
+              ("4096", "4K", "4096 x 4096: a quarter of the memory on the iPad", 4096)]
+
+
+def _get_size(self):
+    return core.send_size()
+
+
+def _set_size(self, value):
+    core.save_config(send_size=int(value))
+
+
 def register():
     global _previews
     _previews = bpy.utils.previews.new()
@@ -244,6 +256,11 @@ def register():
         name="PC Address", description="How the iPad reaches this PC (page, QR code, shared "
                                        "folder). Empty: this PC's name. Type its number, e.g. "
                                        "192.168.178.5, only when the iPad does not find the name")
+    bpy.types.WindowManager.ppd_send_size = EnumProperty(
+        name="Send Size", items=SIZE_ITEMS, get=_get_size, set=_set_size,
+        description="Canvas of the PSD sent to the iPad, kept for this PC. 4K needs a "
+                    "quarter of the memory: use it when Procreate crashes opening 8K. "
+                    "What comes back is scaled up to 8K")
     for c in CLASSES:
         bpy.utils.register_class(c)
     # running before the add-on was reloaded (install.py, a module switch): on again. Kept in
@@ -273,6 +290,7 @@ def unregister():
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)
     del bpy.types.WindowManager.ppd_link_host
+    del bpy.types.WindowManager.ppd_send_size
     bpy.utils.previews.remove(_previews)
     _previews = None
     _shown.update(url="", key="", full="")

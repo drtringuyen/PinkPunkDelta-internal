@@ -148,10 +148,20 @@ def sent(obj):
     return p if bpy.data.filepath and os.path.isfile(p) else ""
 
 
+SEND_SIZES = (8192, 4096)
+
+
+def send_size():
+    """The PSD canvas for the iPad, per PC (it depends on the iPad's memory): 8K, or 4K for
+    an iPad that crashes opening 8K. What comes back is scaled up to 8K."""
+    s = config().get("send_size", idn.SIZE)
+    return s if s in SEND_SIZES else idn.SIZE
+
+
 def send(obj):
     """The object's latest textures, UV layout and BASE as one PSD in the outbox. Older PSDs
     of the same object (before a rename) go."""
-    path = prepare.prepare(obj, outbox_path(obj))
+    path = prepare.prepare(obj, outbox_path(obj), send_size())
     short = idn.short_key(obj)
     for e in os.scandir(outbox()):
         if e.name.lower().endswith(".psd") and idn.key_in(e.name) == short \
@@ -160,7 +170,8 @@ def send(obj):
                 os.remove(e.path)
             except OSError:
                 pass
-    log(f"Sent {os.path.basename(path)} ({os.path.getsize(path) / 1e6:.0f} MB)")
+    log(f"Sent {os.path.basename(path)} ({send_size() // 1024}K, "
+        f"{os.path.getsize(path) / 1e6:.0f} MB)")
     return path
 
 

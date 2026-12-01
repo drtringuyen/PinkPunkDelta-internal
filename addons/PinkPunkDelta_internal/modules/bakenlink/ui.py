@@ -76,8 +76,8 @@ def draw_source_warning(layout, o):
 
 
 def draw_bake(layout, o, send=False):
-    """[Source Mesh][picker][cage], then one button: Bake & Send (bake ALB + NOR, then the
-    PSD to the iPad) with LiveLink on, else Bake ALB + NOR."""
+    """[Source Mesh][picker][cage], then [Bake ALB + NOR], and with LiveLink on also
+    [Send] (the PSD to the iPad) and [Receive], each its own button."""
     sp = layout.split(factor=0.28)
     sp.label(text="Source Mesh")
     row = sp.row(align=True)
@@ -89,20 +89,24 @@ def draw_bake(layout, o, send=False):
     fetch = draw_source_warning(layout, o)
     if fetch is not None and why == idn.original_problem(o):
         why = ""                # Bake picks `fetch` first
+    wm = bpy.context.window_manager
+    if send and hasattr(wm, "ppd_send_size"):   # 8K / 4K, kept per PC
+        sp = layout.split(factor=0.28)
+        sp.label(text="Send Size")
+        sp.row(align=True).prop(wm, "ppd_send_size", expand=True)
     row = layout.row(align=True)
-    if send:                # [Bake & Send][Receive]: Receive unpacks a PSD LiveLink missed
-        row = row.split(factor=0.7, align=True)
+    if send:                # [Bake][Send][Receive]
+        row = row.split(factor=0.5, align=True)
     left = row.row(align=True)
-    if why and send:        # nothing to bake from: the one button only sends what is there
-        left.operator("ppd.prepare_psd", text="Send to iPad", icon='EXPORT').object_name = o.name
-    else:
-        left.enabled = not why
-        op = left.operator("ppd.bake", text=why or ("Bake & Send" if send else "Bake ALB + NOR"),
-                           icon='RENDER_STILL')
-        op.object_name, op.send = o.name, send
-    if send:                # on only when this object's PSD is waiting in PPD_Procreate
+    left.enabled = not why
+    op = left.operator("ppd.bake", text=why or "Bake ALB + NOR", icon='RENDER_STILL')
+    op.object_name = o.name
+    if send:
         from ..livelink import core as link_core
-        sub = row.row(align=True)
+        right = row.row(align=True)
+        # Send works without a Source Mesh: it sends what is already there
+        right.operator("ppd.prepare_psd", text="Send", icon='EXPORT').object_name = o.name
+        sub = right.row(align=True)     # on only when this object's PSD waits in PPD_Procreate
         sub.enabled = bool(link_core.newest_psd(o))
         sub.operator("ppd.receive_psd", text="Receive", icon='IMPORT').object_name = o.name
 
@@ -124,7 +128,7 @@ class _Step(bpy.types.Panel):
 
 
 class PINKPUNKDELTA_INTERNAL_PT_Bakenlink(_Step):
-    """1.3: bake ALB + NOR from the Source Mesh, send the PSD to the iPad"""
+    """1.3: bake ALB + NOR from the Source Mesh; send the PSD to the iPad"""
     bl_label = "1.3 Bake & Send"
     bl_idname = "PINKPUNKDELTA_INTERNAL_PT_bakenlink"
     bl_order = 2
