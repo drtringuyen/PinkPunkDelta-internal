@@ -66,13 +66,13 @@ def run():
     low.name = "Wheel"
     print("setup")
     bpy.ops.ppd.setup_current()
-    ok(low.name == "VHC_Test.Wheel", low.name)
+    ok(low.name == "Wheel", low.name)
     ok(any(x.type == 'NODES' and x.node_group.name == "GN_SharpTubes" for x in low.modifiers),
        "geometry nodes")
     nt = low.ppd.material.node_tree
     ok(all(n.bl_idname != "NodeUndefined" for n in nt.nodes["NPR"].node_tree.nodes),
        "NPR has no undefined nodes")
-    ok(nt.nodes["NPR"].node_tree.name == "NPR_VHC_Test.Wheel", "its own shader")
+    ok(nt.nodes["NPR"].node_tree.name == "NPR_Wheel", "its own shader")
     ok(not nt.nodes["PPD_ALB"].outputs[0].links, "no image yet: not linked (no pink)")
 
     print("bake 8K")
@@ -97,13 +97,13 @@ def run():
     ok(links._needs_sync(), "F2 is seen")
     old = idn.abspath(low.ppd.alb)
     links.sync_all()
-    ok(low.name == "VHC_Test.Tire" and not os.path.exists(old), "F2 moves the files")
+    ok(low.name == "Tire" and not os.path.exists(old), "F2 moves the files")
     names(low)
     # what an undo of F2 leaves behind
-    low.name = low.ppd.synced = "VHC_Test.Wheel"
+    low.name = low.ppd.synced = "Wheel"
     low.ppd.part = "Wheel"
     for k in idn.BAKED:
-        idn.image(low, k).filepath = f"//textures/{k}_VHC_Test.Wheel.png"
+        idn.image(low, k).filepath = f"//textures/{k}_Wheel_k{idn.short_key(low)}.png"
     ok(links._needs_sync(), "undo is seen")
     links.sync_all()
     names(low)
@@ -113,7 +113,7 @@ def run():
     dup.data = low.data.copy()
     bpy.context.collection.objects.link(dup)
     links.sync_all()
-    ok(low.name == "VHC_Test.Wheel" and low.ppd.alb is not None, "the first one is untouched")
+    ok(low.name == "Wheel" and low.ppd.alb is not None, "the first one is untouched")
     ok(dup.ppd.key != low.ppd.key and dup.ppd.alb is None, "own key, no textures")
     ok(dup.ppd.material != low.ppd.material, "own material")
     names(dup)
@@ -129,7 +129,7 @@ def run():
     path = core.send(low)
     print(f"  {time.time() - t:.1f} s, {os.path.getsize(path) / 1e6:.0f} MB")
     okey = idn.short_key(low)
-    ok(path == os.path.join(drive, "To iPad", f"VHC_Test.Wheel_k{okey}.psd"), path)
+    ok(path == os.path.join(drive, "To iPad", f"Wheel_k{okey}.psd"), path)
     with open(path, "rb") as f:
         data = f.read()
     doc = compose.PSD(data)
@@ -166,7 +166,7 @@ def run():
     low.name = "Rim"
     links.sync_all()
     path = core.send(low)
-    ok(not os.path.exists(old_name) and os.path.basename(path).startswith("VHC_Test.Rim_k"),
+    ok(not os.path.exists(old_name) and os.path.basename(path).startswith("Rim_k"),
        "after a rename the old PSD goes")
     low.name = "Wheel"
     links.sync_all()
@@ -289,7 +289,7 @@ def run():
     st = _json.loads(call(url + "/state?t=testtoken")["body"])
     ok(st["pc"]["user"] == "ppdipad" and st["pc"]["password"] == "Secret12345" and
        st["pc"]["pcname"], "the page shows the iPad account and the PC's name")
-    r = call(url + "/psd/VHC_Test.Wheel.psd?t=testtoken")
+    r = call(url + "/psd/Wheel.psd?t=testtoken")
     ok(r["body"][:4] == b"8BPS", "PSD download")
 
     n = 512
@@ -312,7 +312,7 @@ def run():
         return (b"--" + sep + head.encode() + data + b"\r\n--" + sep + b"--\r\n",
                 {"Content-Type": "multipart/form-data; boundary=" + sep.decode()})
 
-    r = call(url + "/upload?t=testtoken", *form("VHC_Test.Wheel.psd", body))
+    r = call(url + "/upload?t=testtoken", *form("Wheel.psd", body))
     print("  ", r["body"].decode().encode("ascii", "replace").decode())
     ok(low.ppd.shd is not None and low.ppd.tex is None, "SHD in, empty TEX left alone")
     ok(tuple(low.ppd.shd.size) == (8192, 8192), "scaled to 8K")
@@ -321,7 +321,7 @@ def run():
     png = os.path.join(tmp, "x.png")
     psd.write_png(png, shd)
     with open(png, "rb") as f:
-        r = call(url + "/upload?t=testtoken", *form("TEX_VHC_Test.Wheel.png", f.read()))
+        r = call(url + "/upload?t=testtoken", *form("TEX_Wheel.png", f.read()))
     ok(low.ppd.tex is not None, "TEX_ png")
     call(url + "/upload?t=testtoken", *form("Untitled Artwork.psd", body))
     ok(len(core.inbox) == 1, "unknown canvas waits")
@@ -333,9 +333,9 @@ def run():
     r = call(url + "/upload?t=testtoken", stream(), {"Content-Type": "application/octet-stream"})
     ok(r["code"] == 200 and core.inbox[0]["stem"] == "Untitled", "streamed upload")
     core.drop(core.inbox[0])
-    r = call(url + "/upload?t=testtoken&object=VHC_Test.Wheel&name=Anything%20(1).psd", body,
+    r = call(url + "/upload?t=testtoken&object=Wheel&name=Anything%20(1).psd", body,
              {"Content-Type": "application/octet-stream"})
-    ok(b"VHC_Test.Wheel: SHD" in r["body"] and not core.inbox, "Send back goes to its object")
+    ok(b"Wheel: SHD" in r["body"] and not core.inbox, "Send back goes to its object")
     ok(core.server.requests[-1]["received"] == len(body), "upload is noted")
     r = call(url + "/upload?t=testtoken", b"")
     ok(r["code"] == 400 and b"empty file" in r["body"], "empty upload is named")
@@ -344,7 +344,7 @@ def run():
     ok(not core.inbox and core.find_object("Untitled_Artwork") == low, "and is remembered")
     names(low)
     r = call(url + f"/upload?t=testtoken", *form(f"Anything_k{okey} (2).psd", body))
-    ok(b"VHC_Test.Wheel: SHD" in r["body"], "the key in the name finds it")
+    ok(b"Wheel: SHD" in r["body"], "the key in the name finds it")
     r = call(url + "/upload?t=testtoken", *form("Other_k0123ab.psd", body))
     ok(len(core.inbox) == 1, "a key of another .blend waits")
     core.drop(core.inbox[0])
@@ -353,13 +353,13 @@ def run():
     with open(keyed, "rb") as f:
         keyed = f.read()
     r = call(url + "/upload?t=testtoken", *form("Renamed in Procreate.psd", keyed))
-    ok(b"VHC_Test.Wheel: SHD" in r["body"], "or the key in the UV layer's name")
+    ok(b"Wheel: SHD" in r["body"], "or the key in the UV layer's name")
     grouped = os.path.join(tmp, "g.psd")
     psd.write(grouped, n, [{"name": "TEX", "opacity": 128, "children": [
         {"name": "a", "px": shd, "blend": "mul "}, {"name": "b", "px": shd}]},
         {"name": "ALB", "children": [{"name": "x", "px": shd, "blend": "scrn"}]}], shd)
     with open(grouped, "rb") as f:
-        r = call(url + "/upload?t=testtoken", *form(f"VHC_Test.Wheel_k{okey}.psd", f.read()))
+        r = call(url + "/upload?t=testtoken", *form(f"Wheel_k{okey}.psd", f.read()))
     ok(low.ppd.tex_blend == 'MIX' and abs(low.ppd.tex_opacity - 128 / 255) < 1e-6,
        "TEX: the group's opacity is kept for Blender")
     ok(low.ppd.alb_blend == 'SCREEN' and b"Screen" in r["body"], "ALB: its one layer's Screen")
@@ -375,7 +375,7 @@ def run():
         return cond()
 
     shd_file = idn.abspath(low.ppd.shd)
-    for name in ("VHC_Test.Wheel.psd", "VHC_Test_Wheel (1).psd"):
+    for name in ("Wheel.psd", "Wheel (1).psd"):
         before = os.path.getmtime(shd_file)
         with open(os.path.join(drive, name), "wb") as f:
             f.write(body)
@@ -387,11 +387,11 @@ def run():
         f.write(keyed)
     ok(wait(lambda: os.path.getmtime(shd_file) != before), "the UV layer's key, in the folder")
     ok(os.path.isfile(path), "the outbox is not imported")
-    with open(os.path.join(drive, "VHC_Test.Nobody.psd"), "wb") as f:
+    with open(os.path.join(drive, "Nobody.psd"), "wb") as f:
         f.write(body)
     ok(wait(lambda: any("Nobody" in x for x in core.log_lines)), "a stranger is left alone")
-    ok(os.path.isfile(os.path.join(drive, "VHC_Test.Nobody.psd")), "and kept")
-    name = os.path.join(drive, "VHC_Test.Wheel.psd")    # imported, but could not be removed
+    ok(os.path.isfile(os.path.join(drive, "Nobody.psd")), "and kept")
+    name = os.path.join(drive, "Wheel.psd")    # imported, but could not be removed
     with open(name, "wb") as f:
         f.write(body)
     held = open(name, "rb")
@@ -408,24 +408,94 @@ def run():
     core.stop()
     qr.encode("http://192.168.178.20:8770/?t=abcdefghijkl")
 
-    print("central")
-    second = os.path.join(tmp, "VHC_Other.blend")
-    old = idn.abspath(low.ppd.alb)
-    bpy.ops.wm.save_as_mainfile(filepath=second)
-    ok(low.name == "VHC_Other.Wheel" and os.path.isfile(old), "Save As copies")
-    names(low)
+    print("save copy / save as fork")
     bpy.ops.wm.save_mainfile()
-    os.remove(second + "1") if os.path.exists(second + "1") else None
-    third = os.path.join(tmp, "VHC_Third.blend")
-    os.rename(second, third)
-    bpy.ops.wm.open_mainfile(filepath=third)
+    key0, alb0 = low.ppd.key, idn.abspath(low.ppd.alb)
+    ok(links.home() and links.same(links.home(), first), "the keys' home is this .blend")
+    copy_path = os.path.join(tmp, "VHC_Copy.blend")
+    bpy.ops.ppd.fork_save(filepath=copy_path, copy=True)
+    ok(os.path.isfile(copy_path) and links.same(bpy.data.filepath, first), "Save Copy saved")
+    ok(low.ppd.key == key0 and links.same(idn.abspath(low.ppd.alb), alb0) and
+       links.same(links.home(), first), "and this session stays the original")
+    albs = sorted(f for f in os.listdir(os.path.join(tmp, "textures"))
+                  if f.startswith("ALB_Wheel_k"))
+    ok(len(albs) == 2, f"the copy has its own ALB {albs}")
+    names(low)
+    second_dir = os.path.join(tmp, "test")
+    os.makedirs(second_dir)
+    second = os.path.join(second_dir, "VHC_Other.blend")
+    bpy.ops.ppd.fork_save(filepath=second)
+    ok(links.same(bpy.data.filepath, second) and low.ppd.key != key0, "Save As: new keys")
+    ok(os.path.isfile(alb0), "the original's files stay")
+    ok(links.same(os.path.dirname(idn.abspath(low.ppd.alb)), os.path.join(second_dir, "textures"))
+       and low.ppd.alb.filepath.startswith("//textures"), "beside the new .blend, relative")
+    ok(not links.locked(), "a fork is not locked")
+    names(low)
+    bpy.ops.wm.open_mainfile(filepath=second)
     low = idn.objects()[0]
-    ok(low.name == "VHC_Other.Wheel" and links.central_changed(), "opening changes nothing")
-    bpy.ops.wm.save_mainfile()
-    ok(low.name == "VHC_Third.Wheel", "saving renames")
     names(low)
-    ok(not os.path.exists(os.path.join(tmp, "textures", "ALB_VHC_Other.Wheel.png")),
-       "moved, the old .blend is gone")
+    bpy.ops.wm.open_mainfile(filepath=first)
+    low = idn.objects()[0]
+    ok(low.ppd.key == key0 and links.same(idn.abspath(low.ppd.alb), alb0) and
+       not links.locked(), "the original is as it was")
+
+    print("lock")
+    third = os.path.join(tmp, "VHC_Third.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=third)     # around the add-on: no fork
+    low = idn.objects()[0]
+    ok(links.locked() and links.problems(), "a Save As without a fork is locked")
+    ok(not bpy.ops.ppd.bake.poll() and not bpy.ops.ppd.setup_current.poll(), "bake waits")
+    low.name = "Hub"
+    links._tick()
+    ok(low.ppd.synced == "Wheel", "no renames while locked")
+    low.name = "Wheel"
+    try:
+        core.send(low)
+        ok(False, "send is refused")
+    except RuntimeError:
+        pass
+    bpy.ops.ppd.fork_save()                         # Fork Textures, in place
+    ok(not links.locked() and links.same(bpy.data.filepath, third) and low.ppd.key != key0,
+       "Fork Textures unlocks")
+    ok(os.path.isfile(alb0), "and leaves the original's files")
+    names(low)
+    inc = os.path.join(tmp, "VHC_Third2.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=inc)
+    ok(not links.locked(), "Save Incremental continues the file")
+    links.adopt_home()
+    ok(links.same(links.home(), inc), "and becomes the keys' home")
+    moved = os.path.join(tmp, "VHC_Moved.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=moved)
+    ok(links.locked(), "a new name is locked while the other is there")
+    os.remove(inc)
+    ok(not links.locked(), "the other is gone (moved): nothing to share with")
+
+    print("upgrade old names")
+    s = idn.scene_data()
+    s.central = idn.file_stem()                     # an old file, named after itself
+    old_name = s.central + ".Wheel"
+    texdir = idn.tex_dir()
+    legacy = {}
+    for k in idn.KINDS:
+        img = idn.image(low, k)
+        if img is None:
+            continue
+        legacy[k] = os.path.join(texdir, f"{k}_{old_name}.png")
+        shutil.copy2(idn.abspath(img), legacy[k])
+        os.remove(idn.abspath(img))
+        img.filepath = f"//textures/{k}_{old_name}.png"
+    low.name = low.ppd.synced = old_name
+    ok(links.legacy() and links.problems(), "old names are seen")
+    links._tick()
+    ok(low.name == old_name, "the timer leaves an old file alone")
+    key = low.ppd.key
+    fixed, left = links.check_and_fix()
+    ok(low.name == "Wheel" and not links.legacy() and low.ppd.key == key,
+       f"the file name comes off, the key stays {left}")
+    ok(all(os.path.isfile(p) for p in legacy.values()) and
+       all(os.path.isfile(idn.tex_path(low, k)) for k in legacy), "copied, not moved")
+    names(low)
+    legacy = legacy["ALB"]
 
     print("check all links")
     low.ppd.material.name = "Broken"
@@ -438,19 +508,19 @@ def run():
 
     print("clean up")
     texdir = idn.tex_dir()
-    gone = os.path.join(texdir, "ALB_VHC_Third.Gone.png")
-    other = os.path.join(texdir, "ALB_VHC_Else.Gone.png")
+    gone = os.path.join(texdir, f"ALB_Gone_k{idn.new_key()[:6]}.png")   # a deleted object's
+    other = os.path.join(texdir, "ALB_Else_k0123ab.png")                # another .blend's
     for f in (gone, other):
         with open(f, "wb") as fh:
             fh.write(b"x")
     found = cleanup.collect()
     ok(gone in found["unused"] and other not in found["unused"], "only this .blend's files")
+    ok(legacy in found["unused"], "and its old-named files, once upgraded")
+    ok(alb0 not in found["unused"], "the original's files stay")
     ok(not any(idn.abspath(idn.image(low, k)) in found["unused"] for k in idn.KINDS
                if idn.image(low, k)), "used files stay")
-    ok(not any("VHC_Third" not in os.path.basename(f) for f in found["previous"]),
-       "backups of other names stay")
     os.makedirs(os.path.join(texdir, "_previous"), exist_ok=True)
-    prev = os.path.join(texdir, "_previous", "SHD_VHC_Third.Wheel.png")
+    prev = os.path.join(texdir, "_previous", f"SHD_Wheel_k{idn.short_key(low)}.png")
     with open(prev, "wb") as fh:
         fh.write(b"x")
     ok(prev in cleanup.collect()["previous"], "previous copies are found")

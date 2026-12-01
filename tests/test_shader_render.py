@@ -1,4 +1,7 @@
-"""blender -b --factory-startup -P tests/test_shader.py   (renders with EEVEE, temp folder only)"""
+"""What the NPR shader (bands.py) actually draws: renders a test object with EEVEE and checks
+the pixel colors - bands, SHD, ALB / TEX paint, light, exposure, gloss and the QOL settings.
+
+blender -b --factory-startup -P tests/test_shader_render.py   (temp folder only)"""
 import math
 import os
 import shutil

@@ -1,11 +1,16 @@
 """Keeps names, files and links together.
 
-A 1 s timer sees F2 renames and Shift+D duplicates; a save under a new file name changes the
-Central. Files are moved on a rename and copied when the old .blend still needs them; nothing
-on disk is overwritten by a rename (a file in the way goes to textures/_previous)."""
+A 1 s timer sees F2 renames and Shift+D duplicates. Names carry no file name: the textures
+are `KIND_<name>_k<key>.png`, so only the key ties them to one .blend. Save As forks (see
+`fork`): new keys, copied textures. A .blend that got a new name some other way (a script,
+a copy in Explorer) is locked until it is forked, so it never paints into its original's
+files. A file is only ever moved when its name carries the object's own key; nothing on disk
+is overwritten by a rename (a file in the way goes to textures/_previous)."""
 import os
+import re
 import shutil
 import traceback
+import uuid
 
 import bpy
 from bpy.app.handlers import persistent
@@ -43,6 +48,57 @@ def set_aside(path):
     os.replace(path, os.path.join(d, os.path.basename(path)))
 
 
+# ------------------------------------------------------------------ home and lock
+def home():
+    """The .blend these keys belong to."""
+    return idn.scene_data().central_path
+
+
+def _base(stem):
+    return re.sub(r"[\s_.\-]*\d+$", "", stem).casefold()
+
+
+def continues(old, new):
+    """`new` is a Save Incremental of `old`: same folder, same name, a number at the end."""
+    return same(os.path.dirname(old), os.path.dirname(new)) and \
+        bool(re.search(r"\d$", idn.file_stem(new))) and \
+        _base(idn.file_stem(old)) == _base(idn.file_stem(new))
+
+
+def locked():
+    """Saved under a new name without a fork while the original is still there: both would
+    paint into the same files, so nothing here writes textures until it is forked."""
+    h, path = home(), bpy.data.filepath
+    return bool(path and h and not same(h, path) and os.path.isfile(h)
+                and not continues(h, path) and idn.objects())
+
+
+LOCK_MESSAGE = "This .blend shares its textures with another one: Fork Textures first"
+
+
+def lock_poll(cls):
+    """For polls of everything that writes textures."""
+    if locked():
+        cls.poll_message_set(LOCK_MESSAGE)
+        return False
+    return True
+
+
+def adopt_home():
+    """This file is the keys' home: a first save, a moved project, a Save Incremental.
+    Call only from an UNDO operator."""
+    s = idn.scene_data()
+    if bpy.data.filepath and not locked() and not (s.central_path and
+                                                   same(s.central_path, bpy.data.filepath)):
+        s.central_path = bpy.data.filepath
+
+
+def legacy():
+    """An old file: its names still start with the file name."""
+    return bool(idn.scene_data().central)
+
+
+# ------------------------------------------------------------------ files
 def _shared(path, but):
     """Another set-up object's texture uses this file."""
     for o in idn.objects():
@@ -51,6 +107,12 @@ def _shared(path, but):
             if img and (o, k) != but and idn.abspath(img) and same(idn.abspath(img), path):
                 return True
     return False
+
+
+def owns(obj, path):
+    """The file's name carries obj's key: no other .blend can use it."""
+    k = idn.key_in(os.path.basename(path))
+    return bool(k and obj.ppd.key and obj.ppd.key.startswith(k))
 
 
 def _bring(old, new, copy):
@@ -87,7 +149,7 @@ def sync_texture(obj, kind, copy=False):
     want = idn.tex_path(obj, kind)
     src = find_file(obj, kind, img)
     if img is None:
-        if not src:             # only a file with exactly this object's name is picked up
+        if not src:             # only a file with exactly this object's name and key
             return
         img = bpy.data.images.load(want, check_existing=True)
         img.colorspace_settings.name = idn.colorspace(kind)
@@ -97,9 +159,7 @@ def sync_texture(obj, kind, copy=False):
     if src:
         exact = same(src, want) and os.path.basename(src) == os.path.basename(want)
         if not exact:
-            owned = same(os.path.dirname(src), idn.tex_dir()) or \
-                same(os.path.dirname(src), _old_dir() or src)
-            _bring(src, want, copy or not owned or _shared(src, (obj, kind)))
+            _bring(src, want, copy or not owns(obj, src) or _shared(src, (obj, kind)))
         cur = idn.abspath(img)
         if not cur or not same(cur, want) or os.path.basename(cur) != os.path.basename(want):
             img.filepath = idn.relpath(want)
@@ -108,38 +168,22 @@ def sync_texture(obj, kind, copy=False):
         img.name = name
 
 
-def _old_dir():
-    p = idn.scene_data().central_path
-    return os.path.join(os.path.dirname(p), idn.TEX_FOLDER) if p else ""
-
-
-def sync_object(obj, old_central="", copy=False):
+def sync_object(obj, copy=False):
     d = obj.ppd
-    c = idn.central()
     old = d.synced
-    if old and obj.name == old and d.part:
-        part = d.part
-    else:
-        part = idn.part_of(obj.name, c, old_central)
-    want = idn.full_name(part, c)
-    if obj.name != want:
-        obj.name = want
-    d.part = idn.part_of(obj.name, c)       # Blender adds .001 when the name is taken
-    d.synced = obj.name
+    d.part = d.synced = obj.name
     for kind in idn.KINDS:
         try:
             sync_texture(obj, kind, copy)
         except OSError as e:
             messages.append(f"{kind}_{obj.name}: {e}")
     if old and old != obj.name:
-        for base in (idn.tex_dir(), _old_dir()):
-            src = os.path.join(base, old + ".psd") if base else ""
-            if src and os.path.isfile(src):
-                try:
-                    _bring(src, idn.psd_path(obj), copy)
-                except OSError as e:
-                    messages.append(f"{obj.name}.psd: {e}")
-                break
+        src = idn.psd_path(obj, old)
+        if os.path.isfile(src):
+            try:
+                _bring(src, idn.psd_path(obj), copy)
+            except OSError as e:
+                messages.append(f"{obj.name}.psd: {e}")
     mat = material.ensure(obj)
     name = "MAT_" + obj.name
     if mat.name != name and mat.library is None:
@@ -184,49 +228,153 @@ def own_material(obj):
     bands.make_own(obj)
 
 
-def sync_all(old_central="", copy=False):
-    if not bpy.data.filepath:
+def sync_all(copy=False):
+    if not bpy.data.filepath or locked():
         return
     messages.clear()
     split_duplicates()
     for o in idn.objects():
-        sync_object(o, old_central, copy)
+        sync_object(o, copy)
 
 
-def central_changed():
+def upgrade():
+    """An old file: the file name comes off every name, and its textures and PSDs are copied
+    to the new names (`KIND_<name>_k<key>.png`). The old files stay: another .blend may still
+    use them; Clean Up offers them once nothing here does. Call only from an UNDO operator."""
     s = idn.scene_data()
-    return bool(bpy.data.filepath and s.central and (
-        s.central != idn.file_central() or not same(s.central_path, bpy.data.filepath)))
+    prefix = s.central
+    if not prefix:
+        return
+    for o in idn.objects():
+        old = o.name
+        o.name = idn.strip_prefix(old, prefix)
+        o.ppd.synced = o.name
+        # an old Save As kept the keys: the .blend that upgraded first owns these names
+        mine = [idn.abspath(idn.image(o, k)) for k in idn.KINDS if idn.image(o, k)]
+        taken = [p for p in [idn.tex_path(o, k) for k in idn.KINDS] + [idn.psd_path(o)]
+                 if os.path.isfile(p) and not any(m and same(m, p) for m in mine)]
+        if taken:
+            o.ppd.key, o.ppd.canvas = idn.new_key(), ""
+            messages.append(f"{o.name}: another .blend already uses its key - it has a new "
+                            "one (Send to iPad again)")
+        psd = os.path.join(idn.tex_dir(), old + ".psd")
+        if os.path.isfile(psd) and not os.path.isfile(idn.psd_path(o)):
+            try:
+                shutil.copy2(psd, idn.psd_path(o))
+            except OSError as e:
+                messages.append(f"{o.name}.psd: {e}")
+    s.legacy_central, s.central = prefix, ""
+    keep = list(messages)
+    sync_all(copy=True)
+    messages[:0] = keep
 
 
-def update_central():
-    """The .blend has a new name or place: everything follows. Textures are copied while the
-    old .blend still exists, moved when it is gone."""
+# ------------------------------------------------------------------ fork
+def _outbox():
+    try:
+        from .modules.livelink import core
+        return core.outbox()
+    except Exception:
+        return ""
+
+
+def fork_plan(blend):
+    """([(object, kind, image or None, src, dst)], {object: new key}) for a fork into .blend
+    `blend`. Kind 'PSD' is a PSD beside the textures, 'SENT' one waiting for the iPad."""
+    plan, keys = [], {}
+    out = _outbox()
+    for o in idn.objects():
+        key = keys[o] = uuid.uuid4().hex
+        for k in idn.KINDS:
+            img = idn.image(o, k)
+            if img is None or img.library is not None:
+                continue
+            src = idn.abspath(img)
+            if (src and os.path.isfile(src)) or img.is_dirty or img.packed_file:
+                plan.append((o, k, img, src, idn.tex_path(o, k, blend, key)))
+        psd = idn.psd_path(o) if bpy.data.filepath else ""
+        if psd and os.path.isfile(psd):
+            plan.append((o, "PSD", None, psd, idn.psd_path(o, blend=blend, key=key)))
+        sent = os.path.join(out, idn.canvas_name(o) + ".psd") if out else ""
+        if sent and os.path.isfile(sent):
+            plan.append((o, "SENT", None, sent, os.path.join(
+                out, f"{idn.safe_part(o.name)}_k{key[:idn.KEY_LEN]}.psd")))
+    return plan, keys
+
+
+def plan_size(plan):
+    total = 0
+    for _o, _k, img, src, _dst in plan:
+        if src and os.path.isfile(src):
+            total += os.path.getsize(src)
+        elif img is not None:
+            total += 60_000_000                 # about what an 8K PNG takes
+    return total
+
+
+def fork(blend, plan, keys):
+    """Every set-up object gets a new key, and its textures and PSDs are copied to the new
+    names beside .blend `blend` - nothing of the original is touched. Returns what `unfork`
+    needs to put this session back (for Save Copy). Raises with nothing changed when a copy
+    fails. Call only from an UNDO operator, inside `paused()`."""
+    done = []
+    try:
+        for _o, _k, img, src, dst in plan:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if img is not None and (img.is_dirty or img.packed_file or not os.path.isfile(src)):
+                img.save(filepath=dst, save_copy=True)     # paint not saved yet goes too
+            else:
+                shutil.copy2(src, dst)
+            done.append(dst)
+    except Exception:
+        for p in done:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        raise
     s = idn.scene_data()
-    old, old_path = s.central, s.central_path
-    copy = bool(old_path) and os.path.isfile(old_path) and not same(old_path, bpy.data.filepath)
-    s.central = idn.file_central()
-    sync_all(old, copy)
-    s.central_path = bpy.data.filepath
+    undo = {"home": s.central_path, "seen": s.keys_seen, "objects": [], "images": []}
+    s.keys_seen = " ".join(keys.values())       # the old keys are the original's
+    for o, key in keys.items():
+        d = o.ppd
+        undo["objects"].append((o, d.key, d.canvas))
+        d.key, d.canvas = key, ""
+    for _o, _k, img, _src, dst in plan:
+        if img is None:
+            continue
+        undo["images"].append((img, img.filepath, img.name))
+        if img.packed_file:
+            img.unpack(method='REMOVE')
+        img.filepath = idn.relpath(dst)     # Save As rebases it next to the new .blend
+        img.name = os.path.basename(dst)
+    s.central_path = blend
+    return undo
 
 
-def adopt_central():
+def unfork(undo):
+    """Save Copy: this session stays the original (the copies on disk belong to the copy)."""
+    for o, key, canvas in undo["objects"]:
+        o.ppd.key, o.ppd.canvas = key, canvas
+    for img, path, name in undo["images"]:
+        img.filepath = path
+        img.name = name
     s = idn.scene_data()
-    if not s.central:
-        s.central, s.central_path = idn.file_central(), bpy.data.filepath
+    s.central_path, s.keys_seen = undo["home"], undo["seen"]
 
 
+# ------------------------------------------------------------------ checking
 def problems():
     """(object name or '', text) of everything Check All Links corrects or reports."""
+    if locked():
+        return [("", f"{LOCK_MESSAGE} (the other: {home()})")]
     out = []
-    if central_changed():
-        out.append(("", f"Central is '{idn.scene_data().central}', the file is "
-                        f"'{idn.file_central()}'"))
+    if legacy():
+        out.append(("", f"Names start with the file name '{idn.scene_data().central}': "
+                        "Check All Links takes it off (the textures are copied)"))
     seen = {}
     for o in idn.objects():
         d = o.ppd
-        if o.name != idn.full_name(d.part):
-            out.append((o.name, "object name"))
         if d.material is None:
             out.append((o.name, "no material"))
         else:
@@ -269,14 +417,19 @@ def problems():
 def check_and_fix():
     """Returns (number corrected, what is left)."""
     before = problems()
+    if locked():
+        return 0, before
+    adopt_home()
     seen = set()
     for o in idn.objects():
         if o.ppd.material in seen:
             own_material(o)
         if o.ppd.material is not None:
             seen.add(o.ppd.material)
-    if central_changed():
-        update_central()
+    notes = []
+    if legacy():
+        upgrade()
+        notes = [("", m) for m in messages]
     else:
         sync_all()
     for o in idn.objects():
@@ -293,7 +446,7 @@ def check_and_fix():
                 if tuple(img.size) != (idn.SIZE, idn.SIZE) and img.size[0]:
                     to_8k(img)
     left = problems()
-    return max(0, len(before) - len(left)), left
+    return max(0, len(before) - len(left)), left + notes
 
 
 def to_8k(img):
@@ -361,31 +514,13 @@ def _busy():
 
 def _tick():
     try:
-        if _paused or not bpy.data.filepath or central_changed() or _busy():
+        if _paused or not bpy.data.filepath or legacy() or locked() or _busy():
             return INTERVAL
         if _needs_sync():
             sync_all()      # renames and copies only: it never deletes data
     except Exception:
         traceback.print_exc()
     return INTERVAL
-
-
-def _save_again():
-    """The names changed right after a save: save them too."""
-    if bpy.data.filepath and bpy.data.is_dirty:
-        bpy.ops.wm.save_mainfile()
-    return None
-
-
-@persistent
-def _on_save(*_):
-    if _paused or not central_changed() or not idn.objects():
-        return
-    try:
-        update_central()
-        bpy.app.timers.register(_save_again, first_interval=0.2)
-    except Exception:
-        traceback.print_exc()
 
 
 @persistent
@@ -408,17 +543,15 @@ def _on_load(*_):
 
 
 def register():
-    bpy.app.handlers.save_post.append(_on_save)
     bpy.app.handlers.load_post.append(_on_load)
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
     bpy.app.timers.register(_tick, first_interval=INTERVAL, persistent=True)
 
 
 def unregister():
-    for h, f in ((bpy.app.handlers.save_post, _on_save), (bpy.app.handlers.load_post, _on_load),
+    for h, f in ((bpy.app.handlers.load_post, _on_load),
                  (bpy.app.handlers.depsgraph_update_post, _on_depsgraph)):
         if f in h:
             h.remove(f)
     if bpy.app.timers.is_registered(_tick):
         bpy.app.timers.unregister(_tick)
-

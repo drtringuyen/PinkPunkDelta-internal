@@ -69,6 +69,10 @@ class PPD_OT_reload_texture(_Texture, bpy.types.Operator):
     bl_idname = "ppd.reload_texture"
     bl_label = "Reload Texture"
 
+    @classmethod
+    def poll(cls, context):
+        return links.lock_poll(cls)
+
     def execute(self, context):
         obj, _img = self.target()
         if obj is None or not bpy.data.filepath:
@@ -99,7 +103,7 @@ class PPD_OT_load_texture(_Texture, bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(bpy.data.filepath)
+        return bool(bpy.data.filepath) and links.lock_poll(cls)
 
     def invoke(self, context, event):
         context.window_manager.fileselect_add(self)
@@ -163,7 +167,7 @@ class PPD_OT_bake(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(bpy.data.filepath) and not busy
+        return bool(bpy.data.filepath) and not busy and links.lock_poll(cls)
 
     def _jobs(self):
         if self.object_name:

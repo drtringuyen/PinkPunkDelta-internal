@@ -50,7 +50,7 @@ def run():
 
     print("own shader from the start")
     node = bands.npr_node(o)
-    ok(d.bands is not None and d.bands.name == "NPR_VHC_P.Cab" and node.node_tree == d.bands,
+    ok(d.bands is not None and d.bands.name == "NPR_Cab" and node.node_tree == d.bands,
        "NPR_<name>")
     ok(not bands.problems(o), "nothing to fix")
     ok(len(stops(o, 0)) == 3, "faces in no part: Shadow, Mid, High")
@@ -238,7 +238,7 @@ def run():
     print("rename, duplicate")
     o.name = "Cabin"
     links.sync_all()
-    ok(d.bands.name == "NPR_VHC_P.Cabin", d.bands.name)
+    ok(d.bands.name == "NPR_Cabin", d.bands.name)
     dup = o.copy()
     dup.data = o.data.copy()
     bpy.context.collection.objects.link(dup)
@@ -276,7 +276,7 @@ def run():
     print("reload")
     bpy.ops.wm.save_mainfile()
     bpy.ops.wm.open_mainfile(filepath=bpy.data.filepath)
-    o = bpy.data.objects["VHC_P.Cabin"]
+    o = bpy.data.objects["Cabin"]
     d = o.ppd
     ok(len(d.parts) == 2 and ops.counts(o)[2] == 23 and not bands.problems(o), "all there")
     ok(stops(o, 1)[1][1] == (0.5, 0, 0) and d.tex_blend == 'MULTIPLY', "colors and blending")

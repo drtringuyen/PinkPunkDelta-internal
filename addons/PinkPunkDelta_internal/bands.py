@@ -129,7 +129,15 @@ def write_part(part):
     _write_ramp(nodes[f"{TAG}RAMP_{pid}"], part)
     nodes[f"{TAG}MID_{pid}"].outputs[0].default_value = (*part.mid, 1.0)
     nodes[f"{TAG}GLOSS_{pid}"].outputs[0].default_value = (*part.gloss, 1.0)
-    nodes[f"{TAG}GLOSSAT_{pid}"].outputs[0].default_value = part.gloss_at
+    nodes[f"{TAG}GLOSSAT_{pid}"].outputs[0].default_value = gloss_border(part)
+
+
+NO_GLOSS = 1.0e6        # a Gloss border no light reaches: the part has no Gloss
+
+
+def gloss_border(part):
+    """The Gloss border the shader gets: the part's, or none reached with Gloss off."""
+    return part.gloss_at if part.use_gloss else NO_GLOSS
 
 
 def write_blend(obj):
@@ -154,7 +162,7 @@ def write_blend(obj):
 
 
 def copy_bands(src, dst):
-    for k in ("shades", "shadow", "mid", "high", "gloss"):
+    for k in ("shades", "shadow", "mid", "high", "gloss", "use_gloss"):
         setattr(dst, k, getattr(src, k))
     # borders: gloss first, so the order checks never push one
     dst.gloss_at, dst.border_2, dst.border_1 = 0.99, 0.98, src.border_1
@@ -361,9 +369,9 @@ def _graph(obj, nt):
         y = 1500 + 320 * i
         mids[p.pid] = g.rgb(f"MID_{p.pid}", (*p.mid, 1.0), (-1100, y))
         glosses[p.pid] = g.rgb(f"GLOSS_{p.pid}", (*p.gloss, 1.0), (-900, y))
-        gloss_at[p.pid] = g.value(f"GLOSSAT_{p.pid}", p.gloss_at, (-700, y))
+        gloss_at[p.pid] = g.value(f"GLOSSAT_{p.pid}", gloss_border(p), (-700, y))
         r = g.new("ShaderNodeValToRGB", f"RAMP_{p.pid}", (-400, -900 - 280 * i))
-        r.label = p.name or "No part"
+        r.label = p.name or "Default"
         _write_ramp(r, p)
         ramps[p.pid] = r
     mid = pick(mids, (-600, 900))
@@ -476,7 +484,8 @@ def _graph(obj, nt):
 
 def edited(part):
     """Whether any color, border or the shade count differs from a new part's."""
-    for k in ("shades", "shadow", "mid", "high", "gloss", "border_1", "border_2", "gloss_at"):
+    for k in ("shades", "shadow", "mid", "high", "gloss", "border_1", "border_2", "gloss_at",
+              "use_gloss"):
         default = part.bl_rna.properties[k].default_array \
             if part.bl_rna.properties[k].is_array else part.bl_rna.properties[k].default
         v = getattr(part, k)

@@ -6,6 +6,7 @@ import bpy.utils.previews
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from ... import identity as idn
+from ... import links
 from ..bakenlink import operators as bake_ops
 from . import core, qr
 
@@ -108,7 +109,7 @@ class PPD_OT_prepare_psd(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(bpy.data.filepath) and not bake_ops.busy
+        return bool(bpy.data.filepath) and not bake_ops.busy and links.lock_poll(cls)
 
     def execute(self, context):
         if self.object_name:
@@ -155,6 +156,10 @@ class PPD_OT_inbox_assign(bpy.types.Operator):
     item_id: StringProperty(options={'HIDDEN'})
     object_name: EnumProperty(name="Object", items=_object_items)
     kind: EnumProperty(name="Texture", items=[(k, k, "") for k in ("ALB", "TEX", "SHD", "NOR")])
+
+    @classmethod
+    def poll(cls, context):
+        return links.lock_poll(cls)
 
     def _item(self):
         return next((i for i in core.inbox if i["id"] == self.item_id), None)
@@ -213,7 +218,7 @@ class PPD_OT_receive_psd(bpy.types.Operator):
         if not bpy.data.filepath:
             cls.poll_message_set("Save the .blend first")
             return False
-        return True
+        return links.lock_poll(cls)
 
     def execute(self, context):
         obj = bpy.data.objects.get(self.object_name)

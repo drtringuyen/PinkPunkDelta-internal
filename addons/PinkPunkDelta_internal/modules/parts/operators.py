@@ -144,7 +144,7 @@ class PPD_OT_part_select(_Edit, bpy.types.Operator):
     def description(cls, context, props):
         if props.deselect:
             return "Deselect this part's faces"
-        return "Select the faces in no part" if props.pid == 0 else cls.__doc__
+        return "Select the Default faces (in no split part)" if props.pid == 0 else cls.__doc__
 
     def execute(self, context):
         obj = active(context)
@@ -401,7 +401,7 @@ class PPD_OT_part_ramp_popup(bpy.types.Operator):
             return {'CANCELLED'}
         bands.write_part(p)        # the ramp shows the part's data when the popup opens
         return context.window_manager.invoke_props_dialog(
-            self, width=440, title=f"Bands: {p.name or 'No part'}", confirm_text="Keep")
+            self, width=440, title=f"Bands: {p.name or 'Default'}", confirm_text="Keep")
 
     def draw(self, context):
         p = self._part(context)

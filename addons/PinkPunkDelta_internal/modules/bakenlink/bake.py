@@ -246,6 +246,9 @@ def _black(img):
 
 def install(obj, kind, tmp):
     """The finished file `tmp` becomes obj's texture: on disk, in the .blend, in the material."""
+    if links.locked():
+        os.remove(tmp)
+        raise RuntimeError(links.LOCK_MESSAGE)
     path = idn.tex_path(obj, kind)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     links.set_aside(path)
@@ -274,7 +277,7 @@ def bake_kind(context, obj, kind):
     src = obj.ppd.original
     scene = context.scene
     t0 = time.perf_counter()
-    links.adopt_central()
+    links.adopt_home()
     material.ensure(obj)
     img = bpy.data.images.new(TMP, idn.SIZE, idn.SIZE, alpha=False)
     img.colorspace_settings.name = idn.colorspace(kind)

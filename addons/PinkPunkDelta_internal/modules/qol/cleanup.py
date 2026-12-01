@@ -1,5 +1,5 @@
-"""Files the add-on made that nothing uses any more. Only files named after this .blend's
-Central are looked at, so other .blend files sharing the textures folder are never touched.
+"""Files the add-on made that nothing uses any more. Only files carrying a key this .blend
+gave out are looked at, so other .blend files sharing the textures folder are never touched.
 They go to the Recycle Bin, not away for good."""
 import ctypes
 import os
@@ -39,10 +39,15 @@ def _used():
     return out
 
 
-def _ours(name, central):
-    """A file named after this .blend: KIND_<Central>.x.png, <Central>.x.psd, or a half-written
-    one of those."""
-    c = re.escape(central)
+def _ours(name, keys, legacy=""):
+    """A file of this .blend: its name carries the key of one of its objects (or, after an
+    upgrade, it is an old KIND_<file name>.x.png of this very file), or a half-written one."""
+    k = idn.key_in(name)
+    if k:
+        return any(key.startswith(k) for key in keys)
+    if not legacy:
+        return False
+    c = re.escape(legacy)
     return re.match(rf"^((ALB|NOR|SHD|TEX|BAS)_)?{c}\..+\.(png|psd)(\.part(\.png)?)?$",
                     name, re.I) is not None
 
@@ -59,14 +64,17 @@ def collect():
     found = {k: [] for k, _l, _d in CATEGORIES}
     if not bpy.data.filepath:
         return found
-    central = idn.central()
+    keys = idn.keys_seen()
+    s = idn.scene_data()
+    # old names are only this file's when it was the file they were named after
+    legacy = s.legacy_central if s.legacy_central == idn.file_stem() and not s.central else ""
     used = _used()
     tex = idn.tex_dir()
     for e in _files(tex):
-        if _ours(e.name, central) and _norm(e.path) not in used:
+        if _ours(e.name, keys, legacy) and _norm(e.path) not in used:
             found["unused"].append(e.path)
     for e in _files(os.path.join(tex, "_previous")):
-        if _ours(e.name, central):
+        if _ours(e.name, keys, legacy):
             found["previous"].append(e.path)
     try:
         from ..livelink import core

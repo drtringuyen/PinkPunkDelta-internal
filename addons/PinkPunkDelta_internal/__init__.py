@@ -13,20 +13,22 @@ bl_info = {
 
 
 def register():
-    from . import properties, infos, panels, identity, links, module_manager
+    from . import properties, infos, panels, identity, links, saving, module_manager
     properties.register()
     identity.register()
     links.register()
+    saving.register()
     infos.register()
     panels.register()
     module_manager.load_all()
 
 
 def unregister():
-    from . import properties, infos, panels, identity, links, module_manager
+    from . import properties, infos, panels, identity, links, saving, module_manager
     module_manager.unload_all()
     panels.unregister()
     infos.unregister()
+    saving.unregister()
     links.unregister()
     identity.unregister()
     properties.unregister()

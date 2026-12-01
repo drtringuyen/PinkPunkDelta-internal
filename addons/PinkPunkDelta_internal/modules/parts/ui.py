@@ -82,8 +82,11 @@ def draw_bands(layout, part, context=None):
         where.prop(part, it[0], text="")
     _split_row(strip, bar(part, bar_units(context)), draw)
     gloss = sp.row(align=True)
-    gloss.prop(part, "gloss_at", text="Gloss", slider=True)
-    sw = gloss.row(align=True)          # the Gloss color last, at the bright end
+    gloss.prop(part, "use_gloss", text="")     # Gloss on / off, before its slider
+    on = gloss.row(align=True)
+    on.active = part.use_gloss
+    on.prop(part, "gloss_at", text="Gloss", slider=True)
+    sw = on.row(align=True)             # the Gloss color last, at the bright end
     sw.ui_units_x = 1.3
     sw.prop(part, "gloss", text="")
 
@@ -93,7 +96,7 @@ def draw_header(row, part, auto=True):
     sw = row.row(align=True)
     sw.ui_units_x = 1.6
     sw.prop(part, "mid", text="")
-    row.prop(part, "name", text="") if part.pid else row.label(text="No part")
+    row.prop(part, "name", text="") if part.pid else row.label(text="Default")
     if auto:
         row.operator("ppd.part_auto", text="", icon='SHADERFX').pid = part.pid
 
@@ -128,6 +131,9 @@ class PINKPUNKDELTA_INTERNAL_PT_Parts(bpy.types.Panel):
         else:
             draw_bar_view(layout, context, obj, edit)
             layout.operator("ppd.part_add", icon='ADD')     # the lists have their own +
+        from .tire_parts import has_tags
+        if has_tags(obj):
+            layout.operator("ppd.part_from_tire", icon='MESH_CIRCLE')
         if not edit:
             layout.label(text="Edit Mode: select faces, then Add or +", icon='INFO')
 

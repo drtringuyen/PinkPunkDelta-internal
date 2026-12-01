@@ -4,19 +4,22 @@ Blender 5.3 add-on for the Pink Punk Delta production: setup, texture baking and
 
 ## Names
 
-The .blend's file name is the **Central**. Everything follows from it and from the object's name (F2):
+Everything follows from the object's name (F2) and its **key**, a random id it gets at Setup. The .blend's file name plays no part:
 
 | | Example |
 |---|---|
-| File | `VHC_Tractor.blend` |
-| Object | `VHC_Tractor.Wheel` (type just `Wheel`) |
-| Material | `MAT_VHC_Tractor.Wheel` |
-| Textures | `textures/ALB_`, `NOR_`, `SHD_`, `TEX_VHC_Tractor.Wheel.png`, always 8192 x 8192 |
-| Shader | `NPR_VHC_Tractor.Wheel` (built from the object's parts and colors) |
-| Procreate | `PPD_Procreate/To iPad/VHC_Tractor.Wheel_k3f9a2c.psd` (`k3f9a2c`: the object's key) |
+| File | `VHC_Tractor.blend` (any name) |
+| Object | `Wheel` |
+| Material | `MAT_Wheel` |
+| Textures | `textures/ALB_`, `NOR_`, `SHD_`, `TEX_Wheel_k3f9a2c.png`, always 8192 x 8192 |
+| Shader | `NPR_Wheel` (built from the object's parts and colors) |
+| Procreate | `PPD_Procreate/To iPad/Wheel_k3f9a2c.psd` (`k3f9a2c`: the object's key) |
 
-- A rename takes the material, images and files along.
-- Saving under another file name renames everything. Textures are copied while the old .blend exists, moved when it is gone.
+- A rename takes the material, images and files along. Only files carrying the object's own key are ever moved.
+- **Save As / Save Copy forks the textures** (Ctrl+Shift+S and File menu). A dialog shows how many files and how much will be copied: **Fork & Save** gives every set-up object a new key and copies its textures and PSDs beside the new .blend, so the new file never paints into the old one's. The old .blend and its files stay untouched. **Cancel** saves nothing. Save Copy forks the copy and leaves this session as the original. The new file's iPad canvases are new: Send to iPad again from it.
+- **Save Incremental** (`Tractor2.blend`) continues the same file: no fork.
+- A .blend that got a new name some other way (a script, a copy in Explorer) while its original is still there is **locked**: 1.1 Setup says so, and bake, LiveLink, Send to iPad, renames and Clean Up wait. **Fork Textures** there forks it in place. When the original is gone (the project was moved), nothing is locked.
+- **Old files** (names starting with the file name, `VHC_Tractor.Wheel`): 1.1 Setup says so. **Check All Links** takes the file name off and *copies* the textures to the new names, leaving the old files for any other .blend still using them. Clean Up offers them afterwards. Upgrade the main file before its test copies: a copy that finds its key already taken gets a new one.
 - **Check All Links** checks and corrects it all, and scales textures that are not 8K. It also puts every face back on the object's own material (Setup Current does too): a face on another material shows none of the add-on's colors or Layers.
 - A replaced file keeps one previous copy in `textures/_previous`.
 - Shift+D makes a new object with its own material and no textures; Alt+D stays an instance.
@@ -35,7 +38,7 @@ Everything below works on the active set-up object, whose name heads this panel.
 
 ### 1.1 Setup Object
 The file name with how many set-up objects it has and the 170 cm figure button beside it, the list of set-up objects, then **Setup Current** and **Check All Links** on one line. The X beside an object takes it out of the set-up objects (its material, outline and textures stay; Setup Current brings it back as it was).
-Setup adds `GN_SharpTubes` and a `MAT_` material with the nodes `PPD_ALB`, `PPD_NOR`, `PPD_SHD`, `PPD_TEX` and the object's own shader `NPR_<full name>`. An image node is linked into the shader only while it has an image. The add-on swaps the images on those four nodes and their links into the shader; the rest of the layout is yours.
+Setup adds `GN_SharpTubes` and a `MAT_` material with the nodes `PPD_ALB`, `PPD_NOR`, `PPD_SHD`, `PPD_TEX` and the object's own shader `NPR_<name>`. An image node is linked into the shader only while it has an image. The add-on swaps the images on those four nodes and their links into the shader; the rest of the layout is yours.
 
 #### The shader
 | | |
@@ -54,7 +57,7 @@ Files made with an older version: **Check All Links** builds the new shader; the
 ### 1.2 Split Parts
 Edit Mode: select faces, **Add Split Part**. Each part, and the faces in no part, has a color bar: Shadow, Mid, High, and beside it Gloss (color and slider).
 - The main color (Mid) is first in the part's header; the button beside the name fills the ramp from the Concept Palette (without one, it estimates the shades from the main color).
-- **View switch (trial):** *1 Bar* (below), *2 Ramp* (a list like Vertex Groups: one line per part with No part last, + - and arrows beside it; the ramp button opens the bands on a real color ramp, Keep takes it over), *3 Style* (Shadow Amount / Highlight Size / Gloss Size for every part at once, or drag the edge on the model: bands show in plain colors, Tab next edge, Shift fine, click keeps, Esc undoes). All three edit the same part data; nothing extra is saved on the object.
+- **View switch (trial):** *1 Bar* (below), *2 Ramp* (a list like Vertex Groups: one line per part with Default (faces in no split part) last, + - and arrows beside it; the ramp button opens the bands on a real color ramp, Keep takes it over), *3 Style* (Shadow Amount / Highlight Size / Gloss Size for every part at once, or drag the edge on the model: bands show in plain colors, Tab next edge, Shift fine, click keeps, Esc undoes). All three edit the same part data; nothing extra is saved on the object.
 - Click a block for its color (with the eyedropper); drag a handle between two blocks left or right to move that border; + and - add or remove a shade (1 to 3).
 - Files made with an older version get the new shader by themselves when opened; colors already set in the bar stay.
 - Parts are one number per face (`PPD_PART`): a face is in one part only, the last one it was put in.
@@ -87,6 +90,6 @@ Then, for all set-up objects or the selected ones (the active one counts): **Lig
 `python install.py` copies the add-on into Blender 5.3 and reloads it; `python zip_addon.py` makes a zip.
 
 ## Tests
-`blender -b --factory-startup -P tests/test_headless.py`, `tests/test_parts.py`, `tests/test_shader.py` (renders with EEVEE), `tests/test_unpacking.py` and `tests/test_palette.py`
+`blender -b --factory-startup -P tests/test_headless.py`, `tests/test_parts.py`, `tests/test_shader_render.py` (renders with EEVEE), `tests/test_unpacking.py` and `tests/test_palette.py`
 
 License: GPL-3.0-or-later. 0. iPad LiveLink is based on Procreate Live Link 1.0.0 (GPL-3.0-or-later).

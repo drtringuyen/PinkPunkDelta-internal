@@ -10,17 +10,18 @@ from . import gizmo
 
 def saved(cls):
     if not bpy.data.filepath:
-        cls.poll_message_set("Save the .blend first: its file name is the Central")
+        cls.poll_message_set("Save the .blend first: the textures go beside it")
         return False
-    return True
+    return links.lock_poll(cls)
 
 
 def setup_object(obj):
-    links.adopt_central()
+    links.adopt_home()
     d = obj.ppd
     d.is_setup = True
     if not d.key:
         d.key = idn.new_key()
+    idn.remember_key(d.key)
     if obj.data.users > 1:
         obj.data = obj.data.copy()      # its material is its own
     material.ensure_gn(obj)
@@ -39,7 +40,7 @@ class PPD_OT_gizmo(bpy.types.Operator):
 
 
 class PPD_OT_setup_current(bpy.types.Operator):
-    """Put the geometry nodes and the MAT_ material on the active mesh and name it after the file"""
+    """Put the geometry nodes and the MAT_ material on the active mesh"""
     bl_idname = "ppd.setup_current"
     bl_label = "Setup Current"
     bl_options = {'REGISTER', 'UNDO'}
@@ -79,9 +80,9 @@ class PPD_OT_setup_create(bpy.types.Operator):
         if context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
         src = context.active_object
-        links.adopt_central()
+        links.adopt_home()
         part = idn.safe_part(self.part)
-        obj = bpy.data.objects.new(idn.full_name(part), bpy.data.meshes.new(part))
+        obj = bpy.data.objects.new(part, bpy.data.meshes.new(part))
         context.scene.collection.objects.link(obj)
         setup_object(obj)
         if src is not None and src.type == 'MESH' and not src.ppd.is_setup:
@@ -160,7 +161,10 @@ class PPD_OT_check_links(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return saved(cls)
+        if not bpy.data.filepath:
+            cls.poll_message_set("Save the .blend first")
+            return False
+        return True
 
     def execute(self, context):
         fixed, left = links.check_and_fix()

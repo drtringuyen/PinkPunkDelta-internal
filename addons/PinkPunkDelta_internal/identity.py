@@ -1,8 +1,12 @@
 """Who an object is: the data stored on it, and every name that follows from it.
 
-Object    <Central>.<part>              Central = the .blend's file name
-Material  MAT_<Central>.<part>
-Textures  ALB_ / NOR_ / SHD_ / TEX_<Central>.<part>.png in //textures
+Object    <name>                        whatever it is called - the file name plays no part
+Material  MAT_<name>
+Textures  ALB_ / NOR_ / SHD_ / TEX_<name>_k<key>.png in //textures
+Canvas    <name>_k<key>.psd             the iPad canvas (and a PSD kept in //textures)
+
+The key keeps two .blend files apart: a Save As forks it (new keys, copied textures), so a
+test file never paints into its original's files.
 """
 import os
 import re
@@ -71,6 +75,8 @@ class PPD_Part(bpy.types.PropertyGroup):
     border_2: _border("Mid | High", 0.70, "Where Mid ends and High begins in the light")
     gloss_at: _border("Gloss starts", 0.90, "Where the highlight starts: higher is a smaller "
                       "Gloss spot, lower a bigger one")
+    use_gloss: BoolProperty(name="Gloss", default=True, update=_bands_changed,
+                            description="Whether this part has a Gloss highlight at all")
 
 
 BLEND_ITEMS = [(k, k.replace("_", " ").title(), "") for k in (
@@ -86,9 +92,9 @@ def _blend_changed(self, context):
 
 class PPD_ObjectData(bpy.types.PropertyGroup):
     is_setup: BoolProperty(default=False)
-    key: StringProperty()           # never changes: tells a duplicate from its source
-    part: StringProperty()          # <object_name>
-    synced: StringProperty()        # the full name everything was last named after
+    key: StringProperty()           # changes only on a fork: tells a duplicate from its source
+    part: StringProperty()          # unused since names carry no file name
+    synced: StringProperty()        # the name everything was last named after
     original: PointerProperty(
         name="Original", type=bpy.types.Object, poll=_poll_original,
         description="The mesh ALB and NOR are baked from")
@@ -102,7 +108,7 @@ class PPD_ObjectData(bpy.types.PropertyGroup):
     parts: CollectionProperty(type=PPD_Part)
     active_pid: IntProperty(name="Active Part", default=0)  # the list's highlighted part (0: No part)
     base: PointerProperty(type=PPD_Part)                    # the faces in no part
-    bands: PointerProperty(type=bpy.types.NodeTree)         # its own NPR_<full name>
+    bands: PointerProperty(type=bpy.types.NodeTree)         # its own NPR_<name>
     npr_source: PointerProperty(type=bpy.types.NodeTree)    # unused since the shader v2
     # how ALB / TEX were blended in Procreate (the group's mode and opacity), applied here
     alb_blend: EnumProperty(name="ALB Blend", items=BLEND_ITEMS, default='MIX',
@@ -128,8 +134,11 @@ class PPD_ObjectData(bpy.types.PropertyGroup):
 
 
 class PPD_SceneData(bpy.types.PropertyGroup):
-    central: StringProperty()           # the Central everything is named after
-    central_path: StringProperty()      # the .blend that Central was read from
+    central: StringProperty()           # old files: the file name every name started with
+    central_path: StringProperty()      # the .blend these keys belong to (its home)
+    legacy_central: StringProperty()    # the prefix an upgrade took off (Clean Up finds its files)
+    keys_seen: StringProperty()         # every key this .blend gave out: Clean Up finds the
+                                        # files of objects deleted since
     gizmo_offset: FloatVectorProperty(name="Position", size=2, subtype='XYZ',
                                       unit='LENGTH', default=(0.0, 0.0))
 
@@ -139,13 +148,9 @@ def scene_data():
     return bpy.data.scenes[0].ppd
 
 
-def file_central(path=None):
+def file_stem(path=None):
     path = bpy.data.filepath if path is None else path
     return os.path.splitext(os.path.basename(path))[0] if path else ""
-
-
-def central():
-    return scene_data().central or file_central()
 
 
 def objects():
@@ -164,17 +169,11 @@ def safe_part(name):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .") or "Part"
 
 
-def part_of(name, *centrals):
-    """The part in an object name: 'Tractor.Wheel' -> 'Wheel', 'Wheel' -> 'Wheel'."""
-    for c in centrals:
-        if c and name.lower().startswith(c.lower() + "."):
-            name = name[len(c) + 1:]
-            break
-    return safe_part(name)
-
-
-def full_name(part, c=None):
-    return f"{c or central()}.{part}"
+def strip_prefix(name, prefix):
+    """An old name without its file name: 'Tractor.Wheel' -> 'Wheel'."""
+    if prefix and name.lower().startswith(prefix.lower() + ".") and len(name) > len(prefix) + 1:
+        return name[len(prefix) + 1:]
+    return name
 
 
 def image(obj, kind):
@@ -190,12 +189,23 @@ def tex_dir(blend=None):
     return os.path.join(os.path.dirname(blend), TEX_FOLDER) if blend else ""
 
 
-def tex_path(obj, kind):
-    return os.path.join(tex_dir(), f"{kind}_{obj.name}.png")
+def tex_file(name, key, kind):
+    return f"{kind}_{safe_part(name)}_k{key[:KEY_LEN]}.png"
 
 
-def psd_path(obj, name=None):
-    return os.path.join(tex_dir(), f"{name or obj.name}.psd")
+def tex_path(obj, kind, blend=None, key=None):
+    return os.path.join(tex_dir(blend), tex_file(obj.name, key or obj.ppd.key, kind))
+
+
+def psd_path(obj, name=None, blend=None, key=None):
+    """A PSD kept beside the textures: named as its canvas."""
+    return os.path.join(tex_dir(blend),
+                        f"{safe_part(name or obj.name)}_k{(key or obj.ppd.key)[:KEY_LEN]}.psd")
+
+
+def legacy_tex_path(name, kind, blend=None):
+    """Where an old file (before the key was in the name) kept the texture."""
+    return os.path.join(tex_dir(blend), f"{kind}_{name}.png")
 
 
 def abspath(img):
@@ -289,11 +299,24 @@ def fetch_original(obj, scene):
     return new
 
 
-def new_key():
-    return uuid.uuid4().hex
-
-
 KEY_LEN = 6
+
+
+def new_key():
+    """A new key, remembered as this .blend's."""
+    k = uuid.uuid4().hex
+    remember_key(k)
+    return k
+
+
+def remember_key(key):
+    s = scene_data()
+    if key and key not in s.keys_seen.split():
+        s.keys_seen = (s.keys_seen + " " + key).strip()
+
+
+def keys_seen():
+    return set(scene_data().keys_seen.split()) | {o.ppd.key for o in objects() if o.ppd.key}
 
 
 def short_key(obj):
@@ -302,8 +325,8 @@ def short_key(obj):
 
 def canvas_name(obj):
     """The Procreate canvas: the object's name to read, its key to find it again after a
-    rename: 'Tractor.Wheel_k3f9a2c'."""
-    return f"{obj.name}_k{short_key(obj)}"
+    rename: 'Wheel_k3f9a2c'."""
+    return f"{safe_part(obj.name)}_k{short_key(obj)}"
 
 
 KEY_RE = re.compile(r"_k([0-9a-f]{%d,32})(?![0-9a-f])" % KEY_LEN, re.I)

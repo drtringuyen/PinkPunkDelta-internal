@@ -5,7 +5,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty
 
 from ... import bands
 from ... import identity as idn
-from ... import material
+from ... import links, material
 from . import cleanup
 
 LAYERS = ("BASE", "ALB", "TEX", "NOR", "SHD")
@@ -136,7 +136,7 @@ class PPD_OT_clean_files(bpy.types.Operator):
         if not bpy.data.filepath:
             cls.poll_message_set("Save the .blend first")
             return False
-        return True
+        return links.lock_poll(cls)
 
     def invoke(self, context, event):
         self._found = cleanup.collect()

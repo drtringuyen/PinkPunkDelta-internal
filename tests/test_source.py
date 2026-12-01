@@ -46,7 +46,7 @@ def run():
     bpy.ops.object.join()
     low = frame_lo
     low.ppd.is_setup = True
-    low.name = idn.full_name("Support")
+    low.name = "Support"
 
     # high: frame only ("Under") and the wheel apart, then joined like the trailer scan
     under = mesh("Under", bpy.ops.mesh.primitive_cube_add, size=1.0)

@@ -1,3 +1,5 @@
+import os
+
 import bpy
 
 from ... import identity as idn
@@ -21,20 +23,30 @@ class PINKPUNKDELTA_INTERNAL_PT_Setup(bpy.types.Panel):
         r = layout.row(align=True)
         if not bpy.data.filepath:
             r.alert = True
-            r.label(text="Save the .blend: its name is the Central", icon='ERROR')
+            r.label(text="Save the .blend: the textures go beside it", icon='ERROR')
         else:
             n = len(objs)
-            r.label(text=f"{idn.central()}  ({n} object{'' if n == 1 else 's'})",
+            r.label(text=f"{idn.file_stem()}  ({n} object{'' if n == 1 else 's'})",
                     icon='FILE_BLEND')
         r.alert = False
         r.operator("ppd.gizmo", text="", icon='OUTLINER_OB_ARMATURE', depress=gizmo.is_on())
         if gizmo.is_on():
             layout.row(align=True).prop(context.scene.ppd, "gizmo_offset", text="")
-        if links.central_changed():
+        if links.locked():
             box = layout.box()
             box.alert = True
-            box.label(text=f"The file is now {idn.file_central()}", icon='ERROR')
-            box.label(text="Save or Check All Links updates every name")
+            col = box.column(align=True)
+            col.label(text="Shares its textures with", icon='ERROR')
+            col.label(text="    " + os.path.basename(links.home()))
+            col.label(text="Bake, LiveLink and renames wait until it is forked")
+            box.operator("ppd.fork_save", icon='UNLINKED')
+        elif links.legacy():
+            box = layout.box()
+            box.alert = True
+            col = box.column(align=True)
+            col.label(text=f"Old names: they start with '{idn.scene_data().central}'",
+                      icon='ERROR')
+            col.label(text="Check All Links takes it off (textures are copied)")
 
         if objs:                        # the set-up objects (their count is beside the file)
             col = layout.box().column(align=True)

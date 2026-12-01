@@ -154,7 +154,7 @@ def _unsynced(layout, part, named=False):
     row.alert = True
     text = "Ramp edited, not kept"
     if named:
-        text = f"{part.name if part.pid else 'No part'}: ramp edited, not kept"
+        text = f"{part.name if part.pid else 'Default'}: ramp edited, not kept"
     row.label(text=text, icon='ERROR')
     row.operator("ppd.part_ramp_sync", text="Keep").pid = part.pid
     o = row.operator("ppd.part_ramp_sync", text="Undo")
@@ -186,13 +186,13 @@ def draw_line(layout, part, edit, popup=True, active=None):
     row = sp.row(align=True)
     name = row.row(align=True)
     if in_list and not (active and part.pid):
-        o = name.operator("ppd.part_pick", text=part.name if part.pid else "No part",
+        o = name.operator("ppd.part_pick", text=part.name if part.pid else "Default",
                           emboss=bool(active), depress=bool(active))
         o.pid = part.pid
     elif part.pid:
         name.prop(part, "name", text="")
     else:
-        name.label(text="No part")
+        name.label(text="Default")
     row.separator(factor=0.5)
     _faces_tools(row, part, edit)
     if in_list:

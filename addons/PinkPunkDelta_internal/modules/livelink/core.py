@@ -200,6 +200,8 @@ def ipad_memory(size=None, layers=None):
 def send(obj):
     """The object's latest textures, UV layout and BASE as one PSD in the outbox. Older PSDs
     of the same object (before a rename) go."""
+    if links.locked():
+        raise RuntimeError(links.LOCK_MESSAGE)
     path = prepare.prepare(obj, outbox_path(obj), send_size(), psd_layers())
     short = idn.short_key(obj)
     for e in os.scandir(outbox()):
@@ -275,6 +277,9 @@ def receive(item):
     if not bpy.data.filepath:
         drop(item)
         return "⚠ Save the .blend in Blender first"
+    if links.locked():
+        drop(item)
+        return "⚠ " + links.LOCK_MESSAGE
     kind, name = ("", item["stem"]) if item["psd"] else split_kind(item["stem"])
     obj = find_object(name, item.get("key", ""))
     if obj is not None and (item["psd"] or kind):
