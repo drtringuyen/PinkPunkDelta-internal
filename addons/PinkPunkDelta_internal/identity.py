@@ -9,6 +9,7 @@ import re
 import uuid
 
 import bpy
+from mathutils import Vector
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty,
                        IntProperty,
                        FloatVectorProperty, PointerProperty, StringProperty)
@@ -26,7 +27,7 @@ def colorspace(kind):
 
 
 def _poll_original(self, o):
-    return o.type == 'MESH' and o != self.id_data
+    return o.type == 'MESH' and o != self.id_data and bool(o.users_scene)
 
 
 def _bands_changed(self, context):
@@ -202,6 +203,79 @@ def bake_uv(obj):
     uvs = obj.data.uv_layers
     uv = uvs.get(UV_BAKE) or uvs.active
     return uv.name if uv else ""
+
+
+def original_gone(obj):
+    """The Original is only kept alive by our pointer: no scene shows it any more - it was
+    joined into another mesh or deleted."""
+    src = obj.ppd.original
+    return src is not None and not src.users_scene
+
+
+def original_problem(obj):
+    """Why the Original cannot be used ('' = fine)."""
+    src = obj.ppd.original
+    if src is None:
+        return "No Source Mesh picked"
+    if original_gone(obj):
+        return f"Source Mesh '{src.name}' is gone (joined or deleted)"
+    return ""
+
+
+def _box(o):
+    pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
+    return ([min(p[i] for p in pts) for i in range(3)],
+            [max(p[i] for p in pts) for i in range(3)])
+
+
+def _volume(lo, hi, pad=0.0):
+    v = 1.0
+    for i in range(3):
+        v *= max(hi[i] - lo[i] + 2 * pad, 0.0)
+    return v
+
+
+def _covered(a, b, pad=0.01):
+    """How much of box a lies inside box b (0..1); `pad` keeps flat boxes measurable."""
+    (alo, ahi), (blo, bhi) = a, b
+    inter = 1.0
+    for i in range(3):
+        inter *= max(min(ahi[i], bhi[i]) + pad - max(alo[i], blo[i]) + pad, 0.0)
+    whole = _volume(alo, ahi, pad)
+    return inter / whole if whole else 0.0
+
+
+def find_original(obj, scene):
+    """The scene mesh that most likely is obj's Original: one that encloses where the old,
+    gone Original was (or obj itself, when none was picked) and has more faces than obj.
+    None when nothing fits well."""
+    src = obj.ppd.original
+    ref = _box(src if src is not None else obj)
+    best, best_key = None, None
+    for o in scene.objects:
+        if o.type != 'MESH' or o == obj or o == src or o.ppd.is_setup:
+            continue
+        if len(o.data.polygons) <= len(obj.data.polygons):
+            continue
+        box = _box(o)
+        c = _covered(ref, box)
+        if c < 0.9:
+            continue
+        key = (round(c, 2), -_volume(*box))     # covers most, then the snuggest
+        if best_key is None or key > best_key:
+            best, best_key = o, key
+    return best
+
+
+def fetch_original(obj, scene):
+    """A missing or gone Original is replaced by find_original. Returns the new one or None.
+    Call only from an UNDO operator."""
+    if not original_problem(obj):
+        return None
+    new = find_original(obj, scene)
+    if new is not None:
+        obj.ppd.original = new
+    return new
 
 
 def new_key():

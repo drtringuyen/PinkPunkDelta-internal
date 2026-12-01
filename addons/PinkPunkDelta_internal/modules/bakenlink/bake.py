@@ -23,8 +23,9 @@ def problem(obj):
     src = obj.ppd.original
     if not bpy.data.filepath:
         return "Save the .blend first"
-    if src is None:
-        return "Pick the Original"
+    why = idn.original_problem(obj)
+    if why:
+        return why
     if src == obj or src.type != 'MESH' or not len(src.data.polygons):
         return "The Original has no mesh"
     if not len(obj.data.polygons):
@@ -210,6 +211,32 @@ def _configure(scene, kind):
     b.normal_r, b.normal_g, b.normal_b = 'POS_X', 'POS_Y', 'POS_Z'      # OpenGL, Y+
 
 
+def coverage(context, obj, src, samples=3000):
+    """Share of obj's faces (0..1) whose bake ray finds src close by: started `cage` outside
+    the face, it must hit src within twice the cage. A miss bakes as smeared color from the
+    neighbours - the Source Mesh lacks that part, or the cage is too small."""
+    from mathutils.bvhtree import BVHTree
+    cage = obj.ppd.cage
+    reach = max(2 * cage, 0.005)
+    dg = context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(src, dg)       # in src's space
+    to_src = src.matrix_world.inverted() @ obj.matrix_world
+    nmat = to_src.to_3x3().inverted_safe().transposed()
+    polys = obj.data.polygons
+    step = max(1, len(polys) // samples)
+    hit = total = 0
+    for p in polys[::step]:
+        n = (nmat @ p.normal).normalized()
+        start = to_src @ p.center + n * cage
+        _loc, _n, _i, d = bvh.ray_cast(start, -n, reach)
+        total += 1
+        hit += d is not None
+    return hit / total if total else 1.0
+
+
+notes = []      # warnings from the last bakes, reported by the operator
+
+
 def _black(img):
     px = np.empty(len(img.pixels), np.float32)
     img.pixels.foreach_get(px)
@@ -261,6 +288,11 @@ def bake_kind(context, obj, kind):
                 _configure(scene, 'EMIT')
                 with _as_emission(src):
                     bpy.ops.object.bake(type='EMIT', **args)
+                share = coverage(context, obj, src)
+                if share < 0.95:
+                    notes.append(f"{obj.name}: only {share:.0%} of the faces reach "
+                                 f"'{src.name}' within the Cage - the rest is smeared "
+                                 "color. Check the Source Mesh and the Cage")
             else:
                 _configure(scene, 'NORMAL')
                 bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', **args)

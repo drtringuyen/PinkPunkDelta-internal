@@ -120,6 +120,30 @@ class PPD_OT_load_texture(_Texture, bpy.types.Operator):
         return {'FINISHED'}
 
 
+class PPD_OT_fetch_original(bpy.types.Operator):
+    """The Source Mesh is empty or gone (joined into another mesh, or deleted): use the scene mesh that now covers it"""
+    bl_idname = "ppd.fetch_original"
+    bl_label = "Find Source Mesh"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    object_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})    # empty = every object
+
+    def execute(self, context):
+        objs = ([bpy.data.objects.get(self.object_name)] if self.object_name
+                else idn.objects())
+        found = 0
+        for o in objs:
+            if o is None:
+                continue
+            old = o.ppd.original
+            new = idn.fetch_original(o, context.scene)
+            if new is not None:
+                found += 1
+                was = f"'{old.name}' was gone" if old else "none was picked"
+                self.report({'WARNING'}, f"{o.name}: Source Mesh is now '{new.name}' ({was})")
+        return {'FINISHED'} if found else {'CANCELLED'}
+
+
 class PPD_OT_bake(bpy.types.Operator):
     """Bake ALB and NOR (8K) from the Original into the textures folder. Esc stops after the running one"""
     bl_idname = "ppd.bake"
@@ -162,7 +186,16 @@ class PPD_OT_bake(bpy.types.Operator):
         for a in context.screen.areas:
             a.tag_redraw()
 
+    @staticmethod
+    def _fetch(object_name):
+        """A gone or empty Source Mesh is replaced first (its own undo step)."""
+        objs = [bpy.data.objects.get(object_name)] if object_name else idn.objects()
+        if any(o is not None and idn.original_problem(o) for o in objs):
+            bpy.ops.ppd.fetch_original('EXEC_DEFAULT', object_name=object_name)
+
     def invoke(self, context, event):
+        self._fetch(self.object_name)
+        bake.notes.clear()
         o = bpy.data.objects.get(self.object_name)
         if o is not None and bake.problem(o):
             self.report({'ERROR'}, bake.problem(o))
@@ -210,6 +243,8 @@ class PPD_OT_bake(bpy.types.Operator):
         context.window_manager.event_timer_remove(self.timer)
         for e in self.errors:
             self.report({'ERROR'}, e)
+        for n in bake.notes:
+            self.report({'WARNING'}, n)
         done = self.total - len(self.jobs) - len(self.errors)
         self.report({'INFO'}, f"{done} of {self.total} baked in {self.seconds:.0f} s")
         if self.send and not self.stop and not self.jobs:
@@ -233,6 +268,8 @@ class PPD_OT_bake(bpy.types.Operator):
             core.publish()
 
     def execute(self, context):         # from a script: blocking
+        self._fetch(self.object_name)
+        bake.notes.clear()
         for name, kind in self._jobs():
             bake.bake_kind(context, bpy.data.objects[name], kind)
         if self.send:
@@ -242,7 +279,7 @@ class PPD_OT_bake(bpy.types.Operator):
 
 
 CLASSES = (PPD_OT_show_image, PPD_OT_open_folder, PPD_OT_reload_texture, PPD_OT_load_texture,
-           PPD_OT_bake)
+           PPD_OT_fetch_original, PPD_OT_bake)
 
 
 def register():

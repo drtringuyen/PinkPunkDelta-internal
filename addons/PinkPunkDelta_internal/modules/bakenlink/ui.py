@@ -57,6 +57,24 @@ def draw_texture(layout, obj, kind):
     op(row, "ppd.reload_texture", 'FILE_REFRESH')
 
 
+def draw_source_warning(layout, o):
+    """In red when the Source Mesh is empty or gone (joined / deleted), with the mesh that
+    would replace it. Returns that mesh or None."""
+    why = idn.original_problem(o)
+    if not why:
+        return None
+    fetch = idn.find_original(o, bpy.context.scene)
+    col = layout.column(align=True)
+    col.alert = True
+    col.label(text=why, icon='ERROR')
+    if fetch is not None:
+        col.operator("ppd.fetch_original", text=f"Use {fetch.name}",
+                     icon='EYEDROPPER').object_name = o.name
+    else:
+        col.label(text="Pick the high-res mesh to bake from")
+    return fetch
+
+
 def draw_bake(layout, o, send=False):
     """[Source Mesh][picker][cage], then one button: Bake & Send (bake ALB + NOR, then the
     PSD to the iPad) with LiveLink on, else Bake ALB + NOR."""
@@ -68,6 +86,9 @@ def draw_bake(layout, o, send=False):
     sub.ui_units_x = 5
     sub.prop(o.ppd, "cage")
     why = bake.problem(o)
+    fetch = draw_source_warning(layout, o)
+    if fetch is not None and why == idn.original_problem(o):
+        why = ""                # Bake picks `fetch` first
     row = layout.row(align=True)
     if send:                # [Bake & Send][Receive]: Receive unpacks a PSD LiveLink missed
         row = row.split(factor=0.7, align=True)

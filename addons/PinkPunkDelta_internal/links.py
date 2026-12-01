@@ -260,8 +260,9 @@ def problems():
             elif tuple(img.size) != (idn.SIZE, idn.SIZE):
                 out.append((o.name, f"{k} is {img.size[0]}x{img.size[1]}, not 8K"))
         out += [(o.name, t) for t in bands.problems(o)]
-        if d.original is None and len(o.data.polygons):
-            out.append((o.name, "no Original picked"))
+        why = idn.original_problem(o)
+        if why and (d.original is not None or len(o.data.polygons)):
+            out.append((o.name, why))
     return out
 
 
@@ -279,6 +280,7 @@ def check_and_fix():
     else:
         sync_all()
     for o in idn.objects():
+        idn.fetch_original(o, bpy.context.scene)       # empty or gone: the mesh covering it
         material.faces_onto_own(o)      # a face on another material shows none of ours
         try:
             bands.fix(o)
