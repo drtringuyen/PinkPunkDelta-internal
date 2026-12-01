@@ -376,7 +376,7 @@ def _graph(obj, nt):
         ramps[p.pid] = r
     mid = pick(mids, (-600, 900))
     gloss = pick(glosses, (-600, 600))
-    gloss_border = pick(gloss_at, (-600, 300), kind='FLOAT')
+    gloss_from = pick(gloss_at, (-600, 300), kind='FLOAT')
 
     # COLOR: BASE -> ALB -> TEX
     base = g.mix(gin["Show BASE"], CLAY, mid, (-300, 400), "BASE")
@@ -452,7 +452,7 @@ def _graph(obj, nt):
                       "TEX_BANDED")
     shade = g.mix(t_fac, shade, tex_shade, (650, -400))
     diffuse_light = g.mix(1.0, shade, light, (500, -400), "DIFFUSE_LIGHT", blend='MULTIPLY')
-    shine = g.math('GREATER_THAN', glossy.outputs["Factor"], gloss_border, (300, -600), "SHINE")
+    shine = g.math('GREATER_THAN', glossy.outputs["Factor"], gloss_from, (300, -600), "SHINE")
     glossy_light = g.mix(1.0, light, light, (500, -600), "GLOSSY_LIGHT", blend='MULTIPLY')
     g.link(shine, glossy_light.node.inputs[6])
     acc = g.new("ShaderNodeLightAccumulation", "ACCUMULATION", (800, -200))
