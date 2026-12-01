@@ -21,7 +21,7 @@ def draw_inbox(layout):
 
 def draw_sent(layout, o):
     """Where the last PSD went and the linked canvas. Drawn in 1.3 Bake & Send under its
-    one Bake & Send button."""
+    Bake / Send / Receive buttons."""
     path = core.sent(o)
     if path:
         sub = layout.row()
