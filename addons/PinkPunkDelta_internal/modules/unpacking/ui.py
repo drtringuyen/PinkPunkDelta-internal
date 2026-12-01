@@ -9,7 +9,7 @@ def _active(context):
 
 
 class PPD_OT_blend_reset(bpy.types.Operator):
-    """ALB and TEX back to Normal at 100 %"""
+    """ALB and TEX back to Normal at 100 %, taking on the ramp's colors"""
     bl_idname = "ppd.blend_reset"
     bl_label = "Reset Blending"
     bl_options = {'REGISTER', 'UNDO'}
@@ -22,6 +22,7 @@ class PPD_OT_blend_reset(bpy.types.Operator):
         d = _active(context).ppd
         d.alb_blend = d.tex_blend = 'MIX'
         d.alb_opacity = d.tex_opacity = 1.0
+        d.alb_original = d.tex_original = 0.0
         return {'FINISHED'}
 
 
@@ -56,6 +57,10 @@ class PINKPUNKDELTA_INTERNAL_PT_Unpacking(bpy.types.Panel):
             row.label(text=k.upper())
             row.prop(d, k + "_blend", text="")
             row.prop(d, k + "_opacity", text="")
+        col = layout.column(align=True)
+        col.label(text="Paint's own color (TEX 0: banded, 1: flat):")
+        for k in ("alb", "tex"):
+            col.prop(d, k + "_original", text=k.upper() + " Original", slider=True)
         layout.operator("ppd.blend_reset", icon='LOOP_BACK')
         sub = layout.column()
         sub.active = False

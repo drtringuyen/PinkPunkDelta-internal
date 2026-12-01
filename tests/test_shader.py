@@ -43,6 +43,9 @@ def shot():
     return px.reshape(h, w, 4)[h // 2, w // 2, :3] * 255
 
 
+LUMA = (0.2126, 0.7152, 0.0722)     # RGB to BW, Blender's default scene luminance
+
+
 def near(a, b, tol=6):
     return np.abs(np.asarray(a) - np.asarray(b)).max() <= tol
 
@@ -105,8 +108,54 @@ def run():
     print("ALB is shaded like its part")
     idn.set_image(o, "ALB", image((1.0, 0.0, 0.0)))
     material.show_images(o)
-    want = np.array([1.0, 0, 0]) * np.array(p.shadow) / np.array(p.mid)
+    k = float(np.dot(p.mid, LUMA))
+    want = np.array(p.shadow) * (np.array([1.0, 0, 0]) + k) / (np.array(p.mid) + k)
     ok(near(shot(), srgb(want)), f"red ALB in Shadow {shot().round()} {srgb(want).round()}")
+    print("paint near a pure-color Mid keeps its hue in Shadow")
+    keep = tuple(p.shadow), tuple(p.mid)
+    p.shadow, p.mid = (0.149, 0.035, 0.026), (0.488, 0.003, 0.009)
+    idn.set_image(o, "ALB", image((0.49, 0.094, 0.075)))
+    material.show_images(o)
+    c = shot()
+    ok(c[0] > c[1] + 20 and c[0] > c[2] + 20, f"reddish paint stays red, not green {c.round()}")
+    print("ALB Original: light pink paint on a red part stays pink")
+    pink = np.array([0.9, 0.55, 0.6])
+    idn.set_image(o, "ALB", image(tuple(pink)))
+    material.show_images(o)
+    tinted = shot()
+    o.ppd.alb_original = 1.0
+    band = float(np.dot(p.shadow, LUMA)) / float(np.dot(p.mid, LUMA))
+    c = shot()
+    ok(near(c, srgb(pink * band)), f"Original 1: pink x the band {c.round()} "
+                                   f"{srgb(pink * band).round()}")
+    o.ppd.alb_original = 0.5
+    c = shot()
+    ok(all(min(a, b) - 2 <= x <= max(a, b) + 2 for x, a, b in zip(c, tinted, srgb(pink * band))),
+       f"Original 0.5: in between {c.round()}")
+    o.ppd.alb_original = 0.0
+    ok(near(shot(), tinted), "Original 0: as before")
+    o.ppd.tex_original = 1.0
+    ok(near(shot(), tinted), "TEX Original does nothing where there is no TEX")
+    o.ppd.tex_original = 0.0
+    print("TEX: its own colors, banded by the ramp's brightness only")
+    idn.set_image(o, "ALB", None)
+    idn.set_image(o, "TEX", image(tuple(pink)))
+    material.show_images(o)
+    c = shot()
+    ok(near(c, srgb(pink * band)), f"TEX in Shadow: pink x the band {c.round()} "
+                                   f"{srgb(pink * band).round()}")
+    o.ppd.tex_original = 1.0
+    c = shot()
+    ok(near(c, srgb(pink)), f"TEX Original 1: as painted {c.round()} {srgb(pink).round()}")
+    o.ppd.tex_original = 0.0
+    idn.set_image(o, "TEX", image(tuple(pink), 0.5))
+    material.show_images(o)
+    want = (np.array(p.shadow) + pink * band) / 2
+    c = shot()
+    ok(near(c, srgb(want)), f"half TEX over the BASE's Shadow {c.round()} {srgb(want).round()}")
+    idn.set_image(o, "TEX", None)
+    material.show_images(o)
+    p.shadow, p.mid = keep
     node.inputs["Show ALB"].default_value = 0
     ok(near(shot(), srgb(p.shadow)), "Show ALB off")
     node.inputs["Show ALB"].default_value = 1

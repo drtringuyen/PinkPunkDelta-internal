@@ -113,6 +113,17 @@ class PPD_ObjectData(bpy.types.PropertyGroup):
                             update=_blend_changed)
     tex_opacity: FloatProperty(name="TEX Opacity", min=0.0, max=1.0, default=1.0,
                                subtype='FACTOR', update=_blend_changed)
+    # ALB: 0 takes on the ramp's colors, 1 keeps its own, banded by the ramp's brightness.
+    # TEX never takes the ramp's colors: 0 is banded by the ramp's brightness, 1 is flat
+    alb_original: FloatProperty(name="ALB Original", min=0.0, max=1.0, default=0.0,
+                                subtype='FACTOR', update=_blend_changed,
+                                description="How much the ALB paint keeps its own color "
+                                            "over the ramp's colors (light still bands it)")
+    tex_original: FloatProperty(name="TEX Original", min=0.0, max=1.0, default=0.0,
+                                subtype='FACTOR', update=_blend_changed,
+                                description="TEX keeps its own colors. 0: banded by the "
+                                            "ramp's brightness (Shadow darker, High lighter), "
+                                            "1: TEX as painted, no bands")
     canvas: StringProperty(description="Procreate canvas linked to this object by hand")
 
 

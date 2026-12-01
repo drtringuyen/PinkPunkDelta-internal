@@ -5,7 +5,10 @@ EEVEE refuses a material that reads dozens of them. Every part has a light spect
 (identity.PPD_Part): 1-3 shades - Shadow, Mid, High - and Gloss.
 
     COLOR    BASE (the part's Mid, flat) -> ALB over it by alpha -> TEX over that by alpha
-             Diffuse Color = that color / Mid, so paint is shaded like its part
+             BASE / ALB: x the ramp's color / Mid, so paint is shaded like its part (ALB
+             Original: its own color x the band's brightness instead)
+             TEX: its own color x the band's brightness / Mid's (TEX Original 1: flat),
+             laid over that by its alpha
     LIGHT    NOR bends the normal -> Light Evaluation -> the part's shade ramp -> Diffuse Light
              (x the light's color when Light Color is on)
              Light Evaluation (Glossy) above the part's Gloss border -> Gloss color
@@ -23,7 +26,7 @@ from . import identity as idn
 ATTR = "PPD_PART"
 TAG = "PPD_"
 VERSION = 2
-NEWEST = "SHD_SHIFT"            # a node only the latest shader has: older ones are rebuilt
+NEWEST = "TEX_BANDED"           # a node only the latest shader has: older ones are rebuilt
 CLAY = (0.8, 0.8, 0.8, 1.0)
 GRAY = (0.5, 0.5, 0.5, 1.0)
 ROUGHNESS = 0.35
@@ -142,6 +145,12 @@ def write_blend(obj):
         v = nt.nodes.get(f"{TAG}{kind}_OPACITY")
         if v is not None:
             v.outputs[0].default_value = opacity
+        v = nt.nodes.get(f"{TAG}{kind}_ORIGINAL")
+        if v is not None:
+            v.outputs[0].default_value = getattr(d, kind.lower() + "_original")
+    n = nt.nodes.get(f"{TAG}TEX_FULL")
+    if n is not None:
+        n.blend_type = d.tex_blend
 
 
 def copy_bands(src, dst):
@@ -370,9 +379,22 @@ def _graph(obj, nt):
     t_fac = g.math('MULTIPLY', g.math('MULTIPLY', gin["TEX Alpha"], gin["Show TEX"],
                                       (-400, -50)), t_op, (-250, -50))
     alb = g.mix(a_fac, base, gin["ALB"], (-50, 350), "ALB_MIX", blend=obj.ppd.alb_blend)
-    color = g.mix(t_fac, alb, gin["TEX"], (150, 300), "TEX_MIX", blend=obj.ppd.tex_blend)
-    safe_mid = g.vmath('MAXIMUM', mid, (0.001, 0.001, 0.001), (150, 700))
-    ratio = g.vmath('DIVIDE', color, safe_mid, (350, 500))
+    # TEX in its blend mode over what is under it, at full strength: TEX Alpha x opacity lays
+    # it over the shaded BASE / ALB later (TEX is banded by brightness, not the ramp's colors)
+    tex = g.mix(1.0, alb, gin["TEX"], (150, 300), "TEX_MIX", blend=obj.ppd.tex_blend)
+    # the paint's ratio to the part's Mid, channel by channel, both lifted by Mid's brightness:
+    # a channel Mid barely has (pure red's green) would otherwise multiply the paint's few
+    # percent of it a hundredfold, and a ramp stop with a little more of it turns the paint
+    # green. Paint equal to Mid is still 1: the ramp's color exactly.
+    mid_lum = g.new("ShaderNodeRGBToBW", "MID_VALUE", (-50, 750), hide=True)
+    g.link(mid, mid_lum.inputs[0])
+    floor = g.math('MAXIMUM', mid_lum.outputs[0], 0.001, (150, 750), "PAINT_FLOOR")
+    ratio = g.vmath('DIVIDE', g.vmath('ADD', alb, floor, (350, 550)),
+                    g.vmath('ADD', mid, floor, (350, 700)), (550, 500))
+    # ALB Original: how much ALB keeps its own color, banded by brightness only
+    a_orig = g.value("ALB_ORIGINAL", obj.ppd.alb_original, (-600, 0))
+    t_orig = g.value("TEX_ORIGINAL", obj.ppd.tex_original, (-600, -150))
+    keep = g.math('MULTIPLY', a_fac, a_orig, (-50, 150))
 
     # LIGHT, per light
     geo = g.new("ShaderNodeNewGeometry", "GEOMETRY", (-1100, -300))
@@ -409,7 +431,18 @@ def _graph(obj, nt):
     light = g.vmath_scale(light, weight, (450, -800))
     # the paint's ratio goes on the light: Light Accumulation clamps Diffuse Color to 1, and
     # paint brighter than the part's Mid must stay brighter
-    shade = g.vmath('MULTIPLY', shade, ratio, (300, -400))
+    tinted = g.vmath('MULTIPLY', shade, ratio, (300, -400))
+    # the band's brightness next to Mid's: Mid 1, Shadow darker, High lighter
+    band_lum = g.new("ShaderNodeRGBToBW", "BAND_VALUE", (150, -300), hide=True)
+    g.link(shade, band_lum.inputs[0])
+    band = g.math('DIVIDE', band_lum.outputs[0], floor, (300, -300), "BAND")
+    # BASE takes the ramp's colors; ALB too, but for ALB Original (own color x band)
+    shade = g.mix(keep, tinted, g.vmath_scale(alb, band, (450, -300)), (450, -400),
+                  "PAINT_KEEP")
+    # TEX over that by its alpha: banded by brightness, or as painted (TEX Original)
+    tex_shade = g.mix(t_orig, g.vmath_scale(tex, band, (450, -250)), tex, (600, -300),
+                      "TEX_BANDED")
+    shade = g.mix(t_fac, shade, tex_shade, (650, -400))
     diffuse_light = g.mix(1.0, shade, light, (500, -400), "DIFFUSE_LIGHT", blend='MULTIPLY')
     shine = g.math('GREATER_THAN', glossy.outputs["Factor"], gloss_border, (300, -600), "SHINE")
     glossy_light = g.mix(1.0, light, light, (500, -600), "GLOSSY_LIGHT", blend='MULTIPLY')
@@ -569,7 +602,7 @@ def problems(obj):
     if any(ramp(obj, p.pid) is None for p in idn.all_parts(obj)):
         return ["a split part has no ramp"]
     if d.bands.nodes.get(TAG + NEWEST) is None:
-        return ["the shader needs an update (lights)"]
+        return ["the shader needs an update"]
     if d.bands.name != group_name(obj):
         return [f"the shader group is named {d.bands.name}"]
     return []
