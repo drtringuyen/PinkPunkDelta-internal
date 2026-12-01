@@ -225,7 +225,8 @@ def coverage(context, obj, src, samples=3000):
     polys = obj.data.polygons
     step = max(1, len(polys) // samples)
     hit = total = 0
-    for p in polys[::step]:
+    for i in range(0, len(polys), step):    # bpy collections can't take a stepped slice
+        p = polys[i]
         n = (nmat @ p.normal).normalized()
         start = to_src @ p.center + n * cage
         _loc, _n, _i, d = bvh.ray_cast(start, -n, reach)
