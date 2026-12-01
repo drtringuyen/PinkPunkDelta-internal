@@ -172,6 +172,33 @@ def run():
     links.sync_all()
     path = core.send(low)
 
+    print("PSD layer settings")
+    ok(core.psd_layers()["UV"]["detail"] == 4 and core.psd_layers()["BASE"]["detail"] == 4
+       and core.psd_layers()["ALB"] == {"on": True, "detail": 1}, "UV + BASE default to 1/4")
+    ok(core.ipad_memory(8192) == (6, 6 * 8192 * 8192 * 4), "6 layers at 8K")
+    full = os.path.getsize(path)
+    core.set_psd_layer("NOR", on=False)
+    core.set_psd_layer("UV", on=False)
+    core.save_config(send_size=4096)
+    ok(core.ipad_memory() == (5, 5 * 4096 * 4096 * 4), "NOR off at 4K: 5 layers (UV stays)")
+    path = core.send(low)
+    with open(path, "rb") as f:
+        data = f.read()
+    doc = compose.PSD(data)
+    top = [n.name for n in reversed(doc.roots)]
+    ok(top == [f"UV layout k{okey}", "SHD", "TEX", "ALB", "BASE"], f"NOR left out {top}")
+    uv = doc.pixels(doc.roots[-1], 0, doc.H)
+    ok(doc.W == 4096 and not (uv[..., 3] > 0).any(), "4K; UV off is empty, still has the key")
+    found, unused, size = compose.extract(data, ("ALB", "BASE"), stage)
+    base = prepare.pixels(bpy.data.images.load(found["BASE"]["path"]), 4096)
+    blocks = base.reshape(1024, 4, 1024, 4, 4)
+    ok((blocks == blocks[:, :1, :, :1]).all(), "BASE at 1/4: 4 x 4 blocks")
+    ok(os.path.getsize(path) < full / 3, f"smaller: {os.path.getsize(path) / 1e6:.0f} MB "
+                                         f"from {full / 1e6:.0f} MB")
+    del data, doc, uv, base, blocks
+    core.save_config(psd_layers={}, send_size=8192)     # back to the defaults
+    path = core.send(low)
+
     print("rebake and send")
     before = os.path.getmtime(path)
     bpy.ops.ppd.bake(object_name=low.name, send=True)

@@ -3,7 +3,7 @@ import tempfile
 
 import bpy
 import bpy.utils.previews
-from bpy.props import EnumProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from ... import identity as idn
 from ..bakenlink import operators as bake_ops
@@ -249,6 +249,33 @@ def _set_size(self, value):
     core.save_config(send_size=int(value))
 
 
+DETAIL_ITEMS = [("1", "Full", "Built at the Send Size", 1),
+                ("2", "½", "Built at half the Send Size, scaled up: lighter file", 2),
+                ("4", "¼", "Built at a quarter of the Send Size, scaled up: lightest file. "
+                           "Fine for guides (UV layout, BASE)", 4)]
+LAYER_LABELS = {"UV": "UV layout", "SHD": "SHD", "TEX": "TEX", "ALB": "ALB", "BASE": "BASE",
+                "NOR": "NOR"}
+
+
+def _layer_props(kind):
+    """Include + Detail of one PSD layer, kept per PC (core.psd_layers)."""
+    on = BoolProperty(
+        name=LAYER_LABELS[kind],
+        description=("Off: the UV layout is an empty layer (it still carries the key)"
+                     if kind == "UV" else
+                     f"Off: no {kind} group in the PSD - one layer less for the iPad's "
+                     f"memory, and nothing comes back for {kind}"),
+        get=lambda self: core.psd_layers()[kind]["on"],
+        set=lambda self, v: core.set_psd_layer(kind, on=bool(v)))
+    detail = EnumProperty(
+        name="Detail", items=DETAIL_ITEMS,
+        description="Lower detail: faster to send and a smaller file. Procreate still holds "
+                    "the layer at the full canvas, so it does not save memory on the iPad",
+        get=lambda self: core.psd_layers()[kind]["detail"],
+        set=lambda self, v: core.set_psd_layer(kind, detail=int(v)))
+    return on, detail
+
+
 def register():
     global _previews
     _previews = bpy.utils.previews.new()
@@ -261,6 +288,10 @@ def register():
         description="Canvas of the PSD sent to the iPad, kept for this PC. 4K needs a "
                     "quarter of the memory: use it when Procreate crashes opening 8K. "
                     "What comes back is scaled up to 8K")
+    for k in core.PSD_LAYERS:
+        on, detail = _layer_props(k)
+        setattr(bpy.types.WindowManager, f"ppd_psd_{k.lower()}", on)
+        setattr(bpy.types.WindowManager, f"ppd_psd_{k.lower()}_detail", detail)
     for c in CLASSES:
         bpy.utils.register_class(c)
     # running before the add-on was reloaded (install.py, a module switch): on again. Kept in
@@ -291,6 +322,9 @@ def unregister():
         bpy.utils.unregister_class(c)
     del bpy.types.WindowManager.ppd_link_host
     del bpy.types.WindowManager.ppd_send_size
+    for k in core.PSD_LAYERS:
+        delattr(bpy.types.WindowManager, f"ppd_psd_{k.lower()}")
+        delattr(bpy.types.WindowManager, f"ppd_psd_{k.lower()}_detail")
     bpy.utils.previews.remove(_previews)
     _previews = None
     _shown.update(url="", key="", full="")

@@ -25,31 +25,64 @@ def _pack_row(row):
     return bytes(out)
 
 
-def pack_channel(ch):
-    """(row byte counts '>u2', data) of one channel."""
+PACK_ROWS = 256         # rows packed at once: bounds the index arrays (~ 50 MB at 8K)
+MIN_RUN = 3             # shorter runs go in literals (a run of 2 saves nothing)
+
+
+def _pack_band(ch):
+    """Real PackBits of every row of `ch` (h, w), vectorized: runs of MIN_RUN+ equal bytes
+    become repeat packets, the rest literal packets, both split at 128.
+    Returns (bytes per row, the packed bytes)."""
     h, w = ch.shape
-    counts = np.empty(h, '>u2')
-    rows = []
-    full = w // BLOCK * BLOCK
-    blocks = ch[:, :full].reshape(h, -1, BLOCK)
-    flat = (blocks == blocks[:, :, :1]).all(axis=2)
-    same_row = (ch == ch[:, :1]).all(axis=1)
-    cache = {}
-    lit = np.full((blocks.shape[1], BLOCK + 1), BLOCK - 1, np.uint8)
-    for y in range(h):
-        if same_row[y]:
-            v = int(ch[y, 0])
-            r = cache.get(v)
-            if r is None:
-                r = cache[v] = _pack_row(ch[y])
-        elif not flat[y].any() and full == w:
-            lit[:, 1:] = blocks[y]
-            r = lit.tobytes()
-        else:
-            r = _pack_row(ch[y])
-        counts[y] = len(r)
-        rows.append(r)
-    return counts.tobytes(), b"".join(rows)
+    flat = ch.reshape(-1)
+    start = np.ones((h, w), bool)                   # a run starts at each row and each change
+    start[:, 1:] = ch[:, 1:] != ch[:, :-1]
+    s = np.flatnonzero(start)
+    run_len = np.diff(np.append(s, h * w))
+    rep = run_len >= MIN_RUN
+    if w % BLOCK == 0 and run_len[rep].sum() < h * w * 0.02:   # noise: plain literals, fast
+        lit = np.full((h, w // BLOCK, BLOCK + 1), BLOCK - 1, np.uint8)
+        lit[:, :, 1:] = ch.reshape(h, -1, BLOCK)
+        return np.full(h, lit.shape[1] * (BLOCK + 1), np.int64), lit.reshape(-1)
+    row = s // w
+    # segments: a repeat run alone, or consecutive short runs of one row merged into a literal
+    seg = np.ones(len(s), bool)
+    seg[1:] = rep[1:] | rep[:-1] | (row[1:] != row[:-1])
+    seg_i = np.flatnonzero(seg)
+    seg_start = s[seg_i]
+    seg_len = np.diff(np.append(seg_start, h * w))
+    seg_rep = rep[seg_i]
+    seg_row = row[seg_i]
+    # packets of at most 128 px
+    n_pk = (seg_len + BLOCK - 1) // BLOCK
+    pk_seg = np.repeat(np.arange(len(seg_i)), n_pk)
+    first = np.repeat(np.cumsum(n_pk) - n_pk, n_pk)
+    pk_start = seg_start[pk_seg] + (np.arange(len(pk_seg)) - first) * BLOCK
+    pk_len = np.minimum(BLOCK, seg_start[pk_seg] + seg_len[pk_seg] - pk_start)
+    pk_rep = seg_rep[pk_seg]
+    # a repeat packet of 1 ((257 - 1) & 255 = 0) reads as a literal of 1: same 2 bytes, valid
+    pk_size = np.where(pk_rep, 2, 1 + pk_len)
+    off = np.cumsum(pk_size) - pk_size
+    out = np.empty(int(pk_size.sum()), np.uint8)
+    out[off] = np.where(pk_rep, (257 - pk_len) & 255, pk_len - 1)
+    out[off[pk_rep] + 1] = flat[pk_start[pk_rep]]
+    lit = ~pk_rep
+    L = pk_len[lit]
+    k = np.arange(int(L.sum())) - np.repeat(np.cumsum(L) - L, L)
+    out[np.repeat(off[lit] + 1, L) + k] = flat[np.repeat(pk_start[lit], L) + k]
+    counts = np.bincount(seg_row[pk_seg], weights=pk_size, minlength=h).astype(np.int64)
+    return counts, out
+
+
+def pack_channel(ch):
+    """(row byte counts '>u2', data) of one channel, PackBits."""
+    counts, data = [], []
+    for y in range(0, ch.shape[0], PACK_ROWS):
+        c, d = _pack_band(np.ascontiguousarray(ch[y:y + PACK_ROWS]))
+        counts.append(c)
+        data.append(d)
+    # big-endian only at the end: concatenate gives back native byte order
+    return np.concatenate(counts).astype('>u2').tobytes(), np.concatenate(data).tobytes()
 
 
 # ------------------------------------------------------------------ writing

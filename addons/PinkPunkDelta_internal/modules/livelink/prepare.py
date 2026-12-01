@@ -1,7 +1,8 @@
-"""The Procreate file of an object, 8K, named <full name>_k<key>.psd. From the top: UV layout
-(25 %, its name carries the key too), then a group per texture, in the order the shader stacks
-them - SHD (50 % gray, shown Overlay), TEX, ALB, BASE (the parts' Mid, a guide), NOR (hidden). Each group
-holds the texture as it is now; the artist adds layers inside the groups."""
+"""The Procreate file of an object, at the Send Size (8K or 4K), named <full name>_k<key>.psd.
+From the top: UV layout (25 %, its name carries the key too), then a group per texture, in the
+order the shader stacks them - SHD (50 % gray, shown Overlay), TEX, ALB, BASE (the parts' Mid,
+a guide), NOR (hidden). Each group holds the texture as it is now; the artist adds layers
+inside the groups. Per PC, each layer can be left out or built at lower detail (stack())."""
 import os
 
 import bpy
@@ -164,15 +165,39 @@ def _gray(size):
     return out
 
 
-def stack(obj, size=idn.SIZE):
-    """The layers of the PSD, top first, as Procreate shows them; and its preview."""
+LAYERS = ("UV", "SHD", "TEX", "ALB", "BASE", "NOR")     # top first, as in the PSD
+
+
+def upscale(px, f):
+    """px scaled up f times, nearest: the blocks keep the PSD's runs long (small file)."""
+    return px if f == 1 else np.repeat(np.repeat(px, f, axis=0), f, axis=1)
+
+
+def stack(obj, size=idn.SIZE, settings=None):
+    """The layers of the PSD, top first, as Procreate shows them; and its preview.
+    settings: {layer: {"on": bool, "detail": 1 | 2 | 4}} (livelink.core.psd_layers), None =
+    every layer, full detail. A layer is built at size / detail, then scaled up to size."""
     if obj.mode == 'EDIT':
         obj.update_from_editmode()
+    settings = settings or {}
+
+    def on(k):
+        return settings.get(k, {}).get("on", True)
+
+    def detail(k):
+        f = settings.get(k, {}).get("detail", 1)
+        return f if f in (1, 2, 4) and size % f == 0 else 1
+
     px = {}
     for k in idn.KINDS:
         img = idn.image(obj, k)
-        px[k] = pixels(img, size) if img and os.path.isfile(idn.abspath(img)) else None
-    base = base_layer(obj, size)
+        if on(k) and img and os.path.isfile(idn.abspath(img)):
+            f = detail(k)
+            px[k] = upscale(pixels(img, size // f), f)
+        else:
+            px[k] = None
+    f = detail("BASE")
+    base = upscale(base_layer(obj, size // f), f)       # also ALB's islands and the preview
     if px["ALB"] is not None and base[..., 3].any():
         clear_outside(px["ALB"], grow(base[..., 3] > 0))
 
@@ -180,23 +205,28 @@ def stack(obj, size=idn.SIZE):
         return {"name": name, "visible": visible,
                 "children": [{"name": name, "px": layer, "blend": blend}]}
 
-    layers = [{"name": f"UV layout k{idn.short_key(obj)}", "px": uv_layout(obj, size),
-               "opacity": UV_OPACITY},
-              group("SHD", px["SHD"] if px["SHD"] is not None else _gray(size), "over"),
-              group("TEX", px["TEX"]),
-              group("ALB", px["ALB"]),
-              group("BASE", base),
-              group("NOR", px["NOR"], visible=False)]
+    f = detail("UV")
+    uv = upscale(uv_layout(obj, size // f, width=max(1, 3 // f)), f) if on("UV") else None
+    layers = [{"name": f"UV layout k{idn.short_key(obj)}", "px": uv,   # off: empty, keeps the key
+               "opacity": UV_OPACITY}]
+    for k, layer in (("SHD", group("SHD", px["SHD"] if px["SHD"] is not None else _gray(size),
+                                   "over")),
+                     ("TEX", group("TEX", px["TEX"])),
+                     ("ALB", group("ALB", px["ALB"])),
+                     ("BASE", group("BASE", base)),
+                     ("NOR", group("NOR", px["NOR"], visible=False))):
+        if on(k):
+            layers.append(layer)
     preview = base
     for k in ("ALB", "TEX"):
-        if px[k] is not None:
+        if px[k] is not None and on(k):
             preview = psd.under(px[k], preview)
     return layers, preview
 
 
-def prepare(obj, path, size=idn.SIZE):
+def prepare(obj, path, size=idn.SIZE, settings=None):
     """Writes the PSD for Procreate to `path`; returns it."""
-    layers, preview = stack(obj, size)
+    layers, preview = stack(obj, size, settings)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".part"
     psd.write(tmp, size, layers, preview)

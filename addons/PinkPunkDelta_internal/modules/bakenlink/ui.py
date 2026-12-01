@@ -94,6 +94,8 @@ def draw_bake(layout, o, send=False):
         sp = layout.split(factor=0.28)
         sp.label(text="Send Size")
         sp.row(align=True).prop(wm, "ppd_send_size", expand=True)
+        from ..livelink import ui as link_ui
+        link_ui.draw_psd_layers(layout, wm)     # per layer: in or out, detail
     row = layout.row(align=True)
     if send:                # [Bake][Send][Receive]
         row = row.split(factor=0.5, align=True)

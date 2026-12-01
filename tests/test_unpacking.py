@@ -59,6 +59,29 @@ def write(layers):
 
 
 def run():
+    print("PackBits round trip")
+    rng = np.random.default_rng(1)
+    cases = {"noise": rng.integers(0, 256, (40, 300), np.uint8),
+             "noise, 128 wide rows": rng.integers(0, 256, (40, 256), np.uint8),
+             "1/4 detail": np.repeat(np.repeat(rng.integers(0, 256, (10, 75), np.uint8), 4, 0),
+                                     4, 1),
+             "flat": np.full((20, 513), 7, np.uint8),
+             "mostly transparent": np.where(rng.random((50, 777)) < .7, 0,
+                                            rng.integers(0, 256, (50, 777))).astype(np.uint8),
+             "runs of 129, 2, 260, 1": np.tile(np.r_[np.zeros(129), np.ones(2), np.full(260, 9),
+                                                     [5]].astype(np.uint8), (3, 1)),
+             "1 px wide": rng.integers(0, 3, (9, 1), np.uint8)}
+    for name, ch in cases.items():
+        counts, data = psd.pack_channel(ch)
+        counts = np.frombuffer(counts, '>u2')
+        pos, rows = 0, []
+        for c in counts:
+            rows.append(compose._unpack(data[pos:pos + c], ch.shape[1]))
+            pos += int(c)
+        ok(pos == len(data) and (np.array(rows) == ch).all(), name)
+    q = np.repeat(np.repeat(rng.integers(0, 256, (64, 64), np.uint8), 4, 0), 4, 1)
+    ok(len(psd.pack_channel(q)[1]) < q.size * 0.55, "1/4 detail packs to about half")
+
     print("blend math")
     b, s = np.array([0.5, 0.2, 0.8]), np.array([0.5, 0.5, 0.25])
     ok(np.allclose(compose.blend("mul ", b, s), b * s), "multiply")

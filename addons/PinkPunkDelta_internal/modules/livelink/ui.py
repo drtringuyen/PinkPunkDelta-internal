@@ -1,4 +1,5 @@
 import os
+import struct
 
 import bpy
 
@@ -19,14 +20,51 @@ def draw_inbox(layout):
         row.operator("ppd.inbox_drop", text="", icon='X').item_id = it["id"]
 
 
+def _gb(n):
+    return f"{n / 2 ** 30:.1f} GB" if n >= 2 ** 30 else f"{n / 2 ** 20:.0f} MB"
+
+
+def draw_psd_layers(layout, wm):
+    """PSD Layers (folded): each layer in or out, and its detail. The header shows what the
+    iPad holds: Procreate keeps every layer at the full canvas."""
+    if not hasattr(wm, "ppd_psd_uv"):
+        return
+    n, mem = core.ipad_memory()
+    header, body = layout.panel("PPD_PSD_LAYERS", default_closed=True)
+    header.label(text=f"PSD Layers: {n}, about {_gb(mem)} on the iPad", icon='RENDERLAYERS')
+    if body is None:
+        return
+    col = body.box().column(align=True)
+    for k in core.PSD_LAYERS:
+        name = f"ppd_psd_{k.lower()}"
+        row = col.row(align=True)
+        row.prop(wm, name)
+        sub = row.row(align=True)
+        sub.enabled = getattr(wm, name)
+        sub.prop(wm, name + "_detail", expand=True)
+
+
+def psd_info(path):
+    """'4K, 312 MB' of a PSD file, '' when it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(22)
+        h, w = struct.unpack(">II", head[14:22])
+        return f"{w // 1024}K, {os.path.getsize(path) / 1e6:.0f} MB"
+    except (OSError, struct.error):
+        return ""
+
+
 def draw_sent(layout, o):
-    """Where the last PSD went and the linked canvas. Drawn in 1.3 Bake & Send under its
-    Bake / Send / Receive buttons."""
+    """Where the last PSD went (its canvas and size) and the linked canvas. Drawn in 1.3 Bake
+    & Send under its Bake / Send / Receive buttons."""
     path = core.sent(o)
     if path:
         sub = layout.row()
         sub.active = False
-        sub.label(text=f"{core.OUTBOX}/{os.path.basename(path)}", icon='CHECKMARK')
+        info = psd_info(path)
+        sub.label(text=f"{core.OUTBOX}/{os.path.basename(path)}" + (f" ({info})" if info else ""),
+                  icon='CHECKMARK')
     if o.ppd.canvas:
         layout.label(text=f"Canvas: {o.ppd.canvas}", icon='BRUSH_DATA')
 

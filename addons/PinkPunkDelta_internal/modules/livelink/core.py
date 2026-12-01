@@ -158,10 +158,49 @@ def send_size():
     return s if s in SEND_SIZES else idn.SIZE
 
 
+PSD_LAYERS = prepare.LAYERS     # UV, SHD, TEX, ALB, BASE, NOR
+DETAILS = (1, 2, 4)             # built at Send Size / detail, then scaled up
+LAYER_DEFAULTS = {"UV": {"detail": 4}, "BASE": {"detail": 4}}   # guides: low res is fine
+
+
+def psd_layers():
+    """What goes in the PSD, per PC: {layer: {"on": bool, "detail": 1 | 2 | 4}}. A layer
+    that is off is left out (the UV layout stays as an empty layer: it carries the key).
+    Detail only makes building and the file lighter - Procreate holds every layer at the
+    full canvas, so only fewer layers or a smaller Send Size save memory on the iPad."""
+    saved = config().get("psd_layers")
+    saved = saved if isinstance(saved, dict) else {}
+    out = {}
+    for k in PSD_LAYERS:
+        d = {"on": True, "detail": 1, **LAYER_DEFAULTS.get(k, {})}
+        s = saved.get(k)
+        if isinstance(s, dict):
+            if isinstance(s.get("on"), bool):
+                d["on"] = s["on"]
+            if s.get("detail") in DETAILS:
+                d["detail"] = s["detail"]
+        out[k] = d
+    return out
+
+
+def set_psd_layer(kind, **values):
+    d = psd_layers()
+    d[kind].update(values)
+    save_config(psd_layers=d)
+
+
+def ipad_memory(size=None, layers=None):
+    """(pixel layers, bytes) Procreate holds for the PSD: every layer at the full canvas."""
+    size = size or send_size()
+    layers = layers or psd_layers()
+    n = sum(1 for k, v in layers.items() if v["on"] or k == "UV")
+    return n, n * size * size * 4
+
+
 def send(obj):
     """The object's latest textures, UV layout and BASE as one PSD in the outbox. Older PSDs
     of the same object (before a rename) go."""
-    path = prepare.prepare(obj, outbox_path(obj), send_size())
+    path = prepare.prepare(obj, outbox_path(obj), send_size(), psd_layers())
     short = idn.short_key(obj)
     for e in os.scandir(outbox()):
         if e.name.lower().endswith(".psd") and idn.key_in(e.name) == short \
