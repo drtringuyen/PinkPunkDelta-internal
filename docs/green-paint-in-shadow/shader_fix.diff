@@ -1,0 +1,73 @@
+diff --git a/addons/PinkPunkDelta_internal/bands.py b/addons/PinkPunkDelta_internal/bands.py
+index c591a59..9493569 100644
+--- a/addons/PinkPunkDelta_internal/bands.py
++++ b/addons/PinkPunkDelta_internal/bands.py
+@@ -23,7 +23,7 @@ from . import identity as idn
+ ATTR = "PPD_PART"
+ TAG = "PPD_"
+ VERSION = 2
+-NEWEST = "SHD_SHIFT"            # a node only the latest shader has: older ones are rebuilt
++NEWEST = "PAINT_FLOOR"          # a node only the latest shader has: older ones are rebuilt
+ CLAY = (0.8, 0.8, 0.8, 1.0)
+ GRAY = (0.5, 0.5, 0.5, 1.0)
+ ROUGHNESS = 0.35
+@@ -371,8 +371,15 @@ def _graph(obj, nt):
+                                       (-400, -50)), t_op, (-250, -50))
+     alb = g.mix(a_fac, base, gin["ALB"], (-50, 350), "ALB_MIX", blend=obj.ppd.alb_blend)
+     color = g.mix(t_fac, alb, gin["TEX"], (150, 300), "TEX_MIX", blend=obj.ppd.tex_blend)
+-    safe_mid = g.vmath('MAXIMUM', mid, (0.001, 0.001, 0.001), (150, 700))
+-    ratio = g.vmath('DIVIDE', color, safe_mid, (350, 500))
++    # the paint's ratio to the part's Mid, channel by channel, both lifted by Mid's brightness:
++    # a channel Mid barely has (pure red's green) would otherwise multiply the paint's few
++    # percent of it a hundredfold, and a ramp stop with a little more of it turns the paint
++    # green. Paint equal to Mid is still 1: the ramp's color exactly.
++    mid_lum = g.new("ShaderNodeRGBToBW", "MID_VALUE", (-50, 750), hide=True)
++    g.link(mid, mid_lum.inputs[0])
++    floor = g.math('MAXIMUM', mid_lum.outputs[0], 0.001, (150, 750), "PAINT_FLOOR")
++    ratio = g.vmath('DIVIDE', g.vmath('ADD', color, floor, (350, 550)),
++                    g.vmath('ADD', mid, floor, (350, 700)), (550, 500))
+ 
+     # LIGHT, per light
+     geo = g.new("ShaderNodeNewGeometry", "GEOMETRY", (-1100, -300))
+@@ -569,7 +576,7 @@ def problems(obj):
+     if any(ramp(obj, p.pid) is None for p in idn.all_parts(obj)):
+         return ["a split part has no ramp"]
+     if d.bands.nodes.get(TAG + NEWEST) is None:
+-        return ["the shader needs an update (lights)"]
++        return ["the shader needs an update"]
+     if d.bands.name != group_name(obj):
+         return [f"the shader group is named {d.bands.name}"]
+     return []
+diff --git a/tests/test_shader.py b/tests/test_shader.py
+index 3272e8d..c725657 100644
+--- a/tests/test_shader.py
++++ b/tests/test_shader.py
+@@ -43,6 +43,9 @@ def shot():
+     return px.reshape(h, w, 4)[h // 2, w // 2, :3] * 255
+ 
+ 
++LUMA = (0.2126, 0.7152, 0.0722)     # RGB to BW, Blender's default scene luminance
++
++
+ def near(a, b, tol=6):
+     return np.abs(np.asarray(a) - np.asarray(b)).max() <= tol
+ 
+@@ -105,8 +108,17 @@ def run():
+     print("ALB is shaded like its part")
+     idn.set_image(o, "ALB", image((1.0, 0.0, 0.0)))
+     material.show_images(o)
+-    want = np.array([1.0, 0, 0]) * np.array(p.shadow) / np.array(p.mid)
++    k = float(np.dot(p.mid, LUMA))
++    want = np.array(p.shadow) * (np.array([1.0, 0, 0]) + k) / (np.array(p.mid) + k)
+     ok(near(shot(), srgb(want)), f"red ALB in Shadow {shot().round()} {srgb(want).round()}")
++    print("paint near a pure-color Mid keeps its hue in Shadow")
++    keep = tuple(p.shadow), tuple(p.mid)
++    p.shadow, p.mid = (0.149, 0.035, 0.026), (0.488, 0.003, 0.009)
++    idn.set_image(o, "ALB", image((0.49, 0.094, 0.075)))
++    material.show_images(o)
++    c = shot()
++    ok(c[0] > c[1] + 20 and c[0] > c[2] + 20, f"reddish paint stays red, not green {c.round()}")
++    p.shadow, p.mid = keep
+     node.inputs["Show ALB"].default_value = 0
+     ok(near(shot(), srgb(p.shadow)), "Show ALB off")
+     node.inputs["Show ALB"].default_value = 1
