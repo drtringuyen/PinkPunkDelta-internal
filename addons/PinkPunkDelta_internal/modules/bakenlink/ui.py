@@ -89,6 +89,11 @@ def draw_bake(layout, o, send=False):
     fetch = draw_source_warning(layout, o)
     if fetch is not None and why == idn.original_problem(o):
         why = ""                # Bake picks `fetch` first
+    wm = bpy.context.window_manager
+    if send and hasattr(wm, "ppd_send_size"):   # 8K / 4K, kept per PC
+        sp = layout.split(factor=0.28)
+        sp.label(text="Send Size")
+        sp.row(align=True).prop(wm, "ppd_send_size", expand=True)
     row = layout.row(align=True)
     if send:                # [Bake & Send][Receive]: Receive unpacks a PSD LiveLink missed
         row = row.split(factor=0.7, align=True)
