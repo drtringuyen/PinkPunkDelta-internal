@@ -102,7 +102,7 @@ def unpack_psd(stem, data, stage):
     """A PSD's ALB / NOR / TEX / SHD groups as image files (stage(ext) gives each a path).
     Returns (item, '') or (None, the warning). Also used by the Receive button."""
     item = {"stem": stem, "psd": True, "files": {}, "note": "", "blend": {}}
-    found, unused, _size = compose.extract(data, KINDS, stage)
+    found, unused, item["canvas"] = compose.extract(data, KINDS, stage)
     item["key"] = uv_key(data)
     for kind, f in found.items():
         if not f["path"]:

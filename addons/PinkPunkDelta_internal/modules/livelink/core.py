@@ -243,6 +243,20 @@ def put(obj, kind, path):
     return kind + note
 
 
+def _px(n):
+    return f"{n // 1024}K" if n >= 1024 and not n % 1024 else f"{n} px"
+
+
+def canvas_note(canvas):
+    """A PSD canvas larger than the Send Size: Procreate still holds an old canvas, and
+    exporting it can crash the iPad (an 8K canvas turned an iPad Pro off on Share > PSD)."""
+    side = max(canvas or (0,))
+    if side <= send_size():
+        return ""
+    return (f" ⚠ This canvas is {_px(side)}, Send Size is {_px(send_size())}: exporting it can"
+            f" crash the iPad. Delete it in Procreate and open the new PSD from {OUTBOX}.")
+
+
 def deliver(obj, item, kind=""):
     done = [put(obj, k or kind, p) for k, p in item["files"].items()]
     note = ""
@@ -254,6 +268,7 @@ def deliver(obj, item, kind=""):
         setattr(d, k.lower() + "_opacity", opacity)
         if mode != 'MIX' or opacity < 1:
             note += f" {k} keeps {label} {opacity * 100:.0f} % in Blender."
+    note += canvas_note(item.get("canvas"))
     drop(item)
     msg = f"✓ {obj.name}: {', '.join(done)} updated.{note}{item.get('note', '')}"
     log(msg)
