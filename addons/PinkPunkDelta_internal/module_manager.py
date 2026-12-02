@@ -13,6 +13,8 @@ ALL_MODULES = [    {"name": "setup", "op": "pinkpunkdelta_internal.toggle_setup"
     {"name": "unpacking", "op": "pinkpunkdelta_internal.toggle_unpacking", "icon": "PACKAGE"},
     {"name": "qol", "op": "pinkpunkdelta_internal.toggle_qol", "icon": "HEART"},
     {"name": "palette", "op": "pinkpunkdelta_internal.toggle_palette", "icon": "COLOR"},
+    {"name": "lineart", "op": "pinkpunkdelta_internal.toggle_lineart", "icon": "MOD_LINEART"},
+    {"name": "stylization", "op": "pinkpunkdelta_internal.toggle_stylization", "icon": "BRUSH_DATA"},
 ]
 
 
