@@ -69,6 +69,8 @@ def locked():
     """Saved under a new name without a fork while the original is still there: both would
     paint into the same files, so nothing here writes textures until it is forked."""
     h, path = home(), bpy.data.filepath
+    if idn.in_project():        # a project's sheets have one owner each: no keys to share
+        return False
     return bool(path and h and not same(h, path) and os.path.isfile(h)
                 and not continues(h, path) and idn.objects())
 
@@ -211,8 +213,10 @@ def split_duplicates():
                 continue
             d.key = idn.new_key()
             d.synced = d.part = d.canvas = ""
-            for k in idn.KINDS:
-                idn.set_image(o, k, None)
+            d.received = ""
+            if not idn.sheet_of(o):     # a piece split off stays on its sheet, textures and all
+                for k in idn.KINDS:
+                    idn.set_image(o, k, None)
             own_material(o)
 
 
@@ -540,12 +544,14 @@ def _on_depsgraph(scene, depsgraph):
 def _on_load(*_):
     _moved.clear()
     messages.clear()
+    idn.forget_projects()
 
 
 def register():
     bpy.app.handlers.load_post.append(_on_load)
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
-    bpy.app.timers.register(_tick, first_interval=INTERVAL, persistent=True)
+    if not idn.CUSTOMER:        # the customer's textures are packed: nothing to rename
+        bpy.app.timers.register(_tick, first_interval=INTERVAL, persistent=True)
 
 
 def unregister():

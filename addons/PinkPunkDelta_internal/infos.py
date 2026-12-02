@@ -181,7 +181,19 @@ class PINKPUNKDELTA_INTERNAL_OT_TogglePalette(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class PINKPUNKDELTA_INTERNAL_OT_ToggleAdvanceSetup(bpy.types.Operator):
+    """Toggle Advance Setup module on/off"""
+    bl_idname = "pinkpunkdelta_internal.toggle_advance_setup"
+    bl_label = "Advance Setup"
+
+    def execute(self, context):
+        from . import module_manager
+        module_manager.toggle("advance_setup")
+        return {'FINISHED'}
+
+
 def register():
+    bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_ToggleAdvanceSetup)
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_Build)
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_Reload)
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_ToggleDebug)
@@ -209,3 +221,4 @@ def unregister():
     bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_OT_ToggleDebug)
     bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_OT_Reload)
     bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_OT_Build)
+    bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_OT_ToggleAdvanceSetup)

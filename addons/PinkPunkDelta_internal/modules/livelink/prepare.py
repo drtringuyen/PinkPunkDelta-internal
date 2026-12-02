@@ -177,8 +177,9 @@ def stack(obj, size=idn.SIZE, settings=None):
     """The layers of the PSD, top first, as Procreate shows them; and its preview.
     settings: {layer: {"on": bool, "detail": 1 | 2 | 4}} (livelink.core.psd_layers), None =
     every layer, full detail. A layer is built at size / detail, then scaled up to size."""
-    if obj.mode == 'EDIT':
-        obj.update_from_editmode()
+    for o in idn.sheet_pieces(obj):
+        if o.mode == 'EDIT':
+            o.update_from_editmode()
     settings = settings or {}
 
     def on(k):
@@ -196,8 +197,12 @@ def stack(obj, size=idn.SIZE, settings=None):
             px[k] = upscale(pixels(img, size // f), f)
         else:
             px[k] = None
+    pieces = idn.sheet_pieces(obj)      # a sheet (Advance Setup): every piece painted on it
     f = detail("BASE")
-    base = upscale(base_layer(obj, size // f), f)       # also ALB's islands and the preview
+    base = None
+    for o in pieces:                    # also ALB's islands and the preview
+        b = upscale(base_layer(o, size // f), f)
+        base = b if base is None else np.where(b[..., 3:4] > 0, b, base)
     if px["ALB"] is not None and base[..., 3].any():
         clear_outside(px["ALB"], grow(base[..., 3] > 0))
 
@@ -206,7 +211,11 @@ def stack(obj, size=idn.SIZE, settings=None):
                 "children": [{"name": name, "px": layer, "blend": blend}]}
 
     f = detail("UV")
-    uv = upscale(uv_layout(obj, size // f, width=max(1, 3 // f)), f) if on("UV") else None
+    uv = None
+    if on("UV"):
+        for o in pieces:
+            u = upscale(uv_layout(o, size // f, width=max(1, 3 // f)), f)
+            uv = u if uv is None else np.maximum(uv, u)
     layers = [{"name": f"UV layout k{idn.short_key(obj)}", "px": uv,   # off: empty, keeps the key
                "opacity": UV_OPACITY}]
     for k, layer in (("SHD", group("SHD", px["SHD"] if px["SHD"] is not None else _gray(size),

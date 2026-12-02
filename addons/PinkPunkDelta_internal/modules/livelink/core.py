@@ -202,6 +202,9 @@ def send(obj):
     of the same object (before a rename) go."""
     if links.locked():
         raise RuntimeError(links.LOCK_MESSAGE)
+    why = idn.sheet_problem(obj)
+    if why:
+        raise RuntimeError(why)
     path = prepare.prepare(obj, outbox_path(obj), send_size(), psd_layers())
     short = idn.short_key(obj)
     for e in os.scandir(outbox()):
@@ -282,6 +285,11 @@ def receive(item):
         return "⚠ " + links.LOCK_MESSAGE
     kind, name = ("", item["stem"]) if item["psd"] else split_kind(item["stem"])
     obj = find_object(name, item.get("key", ""))
+    if obj is not None and idn.sheet_problem(obj):
+        drop(item)              # not taken: the watcher tries again, for its working file
+        msg = f"⏳ {idn.sheet_problem(obj)}: open that file with LiveLink on"
+        log(msg)
+        return msg
     if obj is not None and (item["psd"] or kind):
         return deliver(obj, item, kind)
     for old in [i for i in inbox if i["stem"] == item["stem"]]:

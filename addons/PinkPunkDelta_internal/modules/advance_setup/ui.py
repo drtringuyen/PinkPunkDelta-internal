@@ -1,0 +1,168 @@
+"""2. Advance Setup panel: the project, its sheets, and the hand-over between the working files
+and the master."""
+import os
+import time
+
+import bpy
+
+from ... import identity as idn
+from . import export, project, transfer
+
+_waiting = {"t": 0.0, "file": "", "back": [], "out": None}
+
+
+def _hand_over():
+    """back_waiting / out_waiting, looked up at most every 2 s (the panel draws often)."""
+    if time.time() - _waiting["t"] > 2.0 or _waiting["file"] != bpy.data.filepath:
+        role = project.role()
+        _waiting["back"] = transfer.back_waiting() if role == 'MASTER' else []
+        _waiting["out"] = transfer.out_waiting() if role == 'WORK' else None
+        _waiting["t"], _waiting["file"] = time.time(), bpy.data.filepath
+    return _waiting["back"], _waiting["out"]
+
+
+class PPD_UL_sheets(bpy.types.UIList):
+    def draw_item(self, context, layout, data, sh, icon, active_data, active_prop, index=0):
+        row = layout.row(align=True)
+        mine = idn.owns_sheet(sh)
+        row.label(text=sh.label, icon='TEXTURE' if mine else 'LINKED')
+        exists, changed, by = project.psd_state(sh)
+        sub = row.row(align=True)
+        sub.alignment = 'RIGHT'
+        if by:
+            sub.label(text="", icon='LOCKED')
+        if changed:
+            sub.alert = True
+            sub.label(text="", icon='IMPORT')
+        elif not exists:
+            sub.label(text="", icon='DOT')
+        sub.label(text=os.path.splitext(os.path.basename(sh.owner))[0] if not mine else "")
+
+
+def _draw_sheet(layout, sh):
+    box = layout.box()
+    col = box.column(align=True)
+    mine = idn.owns_sheet(sh)
+    n = sum(1 for o in idn.objects() if o.ppd.sheet == sh.sid)
+    col.label(text=f"{sh.label}: {n} piece{'' if n == 1 else 's'} here, painted in "
+                   f"{'this file' if mine else sh.owner}",
+              icon='TEXTURE' if mine else 'LINKED')
+    row = col.row(align=True)
+    row.label(text=f"PSD  {sh.psd}", icon='FILE_IMAGE')
+    row.operator("ppd.adv_relink_psd", text="", icon='FILEBROWSER')
+    row = col.row(align=True)
+    row.label(text=f"Textures  {sh.folder}", icon='FILE_FOLDER')
+    row.operator("ppd.adv_relink_folder", text="", icon='FILEBROWSER')
+    exists, changed, by = project.psd_state(sh)
+    if mine:
+        row = box.row(align=True)
+        row.operator("ppd.adv_open_psd", text="Open PSD" if exists else "Make & Open PSD",
+                     icon='GREASEPENCIL')
+        sub = row.row(align=True)
+        sub.alert = changed
+        sub.operator("ppd.adv_unpack_sheet", text="Unpack PSD", icon='IMPORT')
+        if by:
+            row.operator("ppd.adv_release", text="", icon='UNLOCKED')
+    if by:
+        box.label(text=f"Checked out by {by}", icon='LOCKED')
+    if changed:
+        box.label(text="The PSD was saved since its last unpack", icon='INFO')
+    for name in project.psd_conflicts(sh):
+        r = box.row()
+        r.alert = True
+        r.label(text=f"Conflict copy: {name} - merge it by hand", icon='ERROR')
+
+
+class PINKPUNKDELTA_INTERNAL_PT_AdvanceSetup(bpy.types.Panel):
+    """Step 2: projects - working files, sheets and the master (the rig)"""
+    bl_label = "2. Advance Setup"
+    bl_idname = "PINKPUNKDELTA_INTERNAL_PT_advance_setup"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "PPD"
+    bl_parent_id = "PINKPUNKDELTA_INTERNAL_PT_main"
+    bl_order = 2
+
+    def draw(self, context):
+        layout = self.layout
+        role = project.role()
+        if not role:
+            layout.label(text="This .blend is not in a project", icon='INFO')
+            layout.operator("ppd.adv_new_project", icon='NEWFOLDER')
+            return
+        s = idn.scene_data()
+        name = project.asset_name()
+        if role == 'MASTER':
+            layout.label(text=f"{name}: master (the rig)", icon='ARMATURE_DATA')
+        else:
+            layout.label(text=f"{name}: {project.this_rel()}", icon='FILE_BLEND')
+
+        layout.label(text="Sheets")
+        row = layout.row()
+        row.template_list("PPD_UL_sheets", "", s, "sheets", s, "active_sheet", rows=3)
+        col = row.column(align=True)
+        if role == 'WORK':
+            col.operator("ppd.adv_new_sheet", text="", icon='ADD')
+            col.operator("ppd.adv_assign", text="", icon='LINKED')
+            col.operator("ppd.adv_unassign", text="", icon='UNLINKED')
+        col.operator("ppd.adv_scan", text="", icon='FILE_REFRESH')
+        if 0 <= s.active_sheet < len(s.sheets):
+            _draw_sheet(layout, s.sheets[s.active_sheet])
+        if role == 'WORK':
+            layout.operator("ppd.adv_unpack_file", icon='IMPORT')
+
+        back, out = _hand_over()
+        box = layout.box()
+        if role == 'WORK':
+            n = len(transfer.pieces_here())
+            box.operator("ppd.adv_send_back", text=f"Send Back to Master ({n} pieces)",
+                         icon='EXPORT')
+            if out is not None:
+                r = box.row()
+                r.alert = True
+                r.operator("ppd.adv_receive_master",
+                           text=f"Receive from Master ({len(out.get('pieces', []))}, "
+                                f"by {out.get('by', '?')})", icon='IMPORT')
+            o = context.active_object
+            if o is not None and o.type == 'MESH' and o.library is None and \
+                    not o.ppd.is_setup and any(p.ppd.original == o for p in idn.objects()):
+                box.operator("ppd.adv_externalize", icon='LINK_BLEND')
+        else:
+            box.label(text="Working files", icon='FILE_BLEND')
+            if not back:
+                box.label(text="Nothing sent back yet")
+            for rel, data, new in back:
+                r = box.row(align=True)
+                r.label(text=f"{os.path.basename(rel)}  ({len(data.get('pieces', []))}, "
+                             f"by {data.get('by', '?')})")
+                sub = r.row(align=True)
+                sub.alert = new
+                sub.operator("ppd.adv_receive", text="Receive", icon='IMPORT').work = rel
+                r.operator("ppd.adv_open_work", text="", icon='FILE_BLEND').work = rel
+            r = box.row(align=True)
+            r.operator("ppd.adv_send_out", icon='EXPORT')
+            r.operator("ppd.adv_open_work", text="Open Working File", icon='FILE_BLEND').work = ""
+            box = layout.box()
+            dest = export.destination()
+            r = box.row(align=True)
+            r.label(text=project.config().get("export", "") or "No export folder",
+                    icon='PACKAGE')
+            r.operator("ppd.adv_set_export", text="", icon='FILEBROWSER')
+            r = box.row(align=True)
+            r.enabled = bool(dest)
+            r.operator("ppd.adv_export", text="Export 8K").size = '0'
+            r.operator("ppd.adv_export", text="Export 4K").size = '4096'
+        layout.operator("ppd.adv_check", icon='CHECKMARK')
+
+
+CLASSES = (PPD_UL_sheets, PINKPUNKDELTA_INTERNAL_PT_AdvanceSetup)
+
+
+def register():
+    for c in CLASSES:
+        bpy.utils.register_class(c)
+
+
+def unregister():
+    for c in reversed(CLASSES):
+        bpy.utils.unregister_class(c)

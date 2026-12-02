@@ -130,7 +130,10 @@ class PINKPUNKDELTA_INTERNAL_PT_Parts(bpy.types.Panel):
             views.draw_style_view(layout, context, obj, edit)
         else:
             draw_bar_view(layout, context, obj, edit)
-            layout.operator("ppd.part_add", icon='ADD')     # the lists have their own +
+            if not idn.CUSTOMER:            # the customer only colors the parts there are
+                layout.operator("ppd.part_add", icon='ADD')     # the lists have their own +
+        if idn.CUSTOMER:
+            return
         from .tire_parts import has_tags
         if has_tags(obj):
             layout.operator("ppd.part_from_tire", icon='MESH_CIRCLE')
@@ -145,6 +148,9 @@ def draw_bar_view(layout, context, obj, edit):
         col = layout.box().column()   # not aligned: Blender would merge the header and bar rows
         row = col.row(align=True)
         draw_header(row, p)
+        if idn.CUSTOMER:
+            draw_bands(col, p, context)
+            continue
         sub = row.row(align=True)
         sub.enabled = edit
         o = sub.operator("ppd.part_assign", text="", icon='ADD')
@@ -162,7 +168,7 @@ def draw_bar_view(layout, context, obj, edit):
     col = layout.box().column()   # not aligned: Blender would merge the header and bar rows
     row = col.row(align=True)
     draw_header(row, d.base)
-    if len(d.parts):
+    if len(d.parts) and not idn.CUSTOMER:
         sub = row.row(align=True)
         sub.enabled = edit
         sub.operator("ppd.part_select", text="", icon='RESTRICT_SELECT_OFF').pid = 0

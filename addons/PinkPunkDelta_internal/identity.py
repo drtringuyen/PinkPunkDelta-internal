@@ -19,6 +19,9 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        FloatVectorProperty, PointerProperty, StringProperty)
 
 KINDS = ("ALB", "NOR", "SHD", "TEX")
+# the ramp-only build for customers (build_extension.py --customer): no file renaming, no
+# Save As fork - its textures are the delivery's own
+CUSTOMER = os.path.isfile(os.path.join(os.path.dirname(__file__), "customer.json"))
 BAKED = ("ALB", "NOR")          # SHD / TEX only ever come from files
 KIND_LABEL = {"ALB": "Albedo", "NOR": "Normal", "SHD": "Shadow", "TEX": "Texture layer"}
 SIZE = 8192                     # every texture is 8K
@@ -131,6 +134,21 @@ class PPD_ObjectData(bpy.types.PropertyGroup):
                                             "ramp's brightness (Shadow darker, High lighter), "
                                             "1: TEX as painted, no bands")
     canvas: StringProperty(description="Procreate canvas linked to this object by hand")
+    # Advance Setup (a project folder with ppd_project.json): the sheet this piece is painted
+    # on, and in the master the working file it comes from (both project-relative)
+    sheet: StringProperty()
+    work_file: StringProperty()
+    received: StringProperty()      # master: the Send Back it last took; working file: the Send Out
+
+
+class PPD_Sheet(bpy.types.PropertyGroup):
+    """A texture sheet of the project: one PSD, one ALB / NOR / SHD / TEX set, one owner
+    working file. Paths are relative to the project folder (the master's)."""
+    sid: StringProperty()
+    label: StringProperty(name="Sheet")
+    folder: StringProperty(name="Folder", description="The sheet's textures, from the project folder")
+    psd: StringProperty(name="PSD", description="The sheet's PSD, from the project folder")
+    owner: StringProperty(name="Owner", description="The working file that bakes and paints it")
 
 
 class PPD_SceneData(bpy.types.PropertyGroup):
@@ -141,6 +159,8 @@ class PPD_SceneData(bpy.types.PropertyGroup):
                                         # files of objects deleted since
     gizmo_offset: FloatVectorProperty(name="Position", size=2, subtype='XYZ',
                                       unit='LENGTH', default=(0.0, 0.0))
+    sheets: CollectionProperty(type=PPD_Sheet)     # Advance Setup: the project's sheets
+    active_sheet: IntProperty()
 
 
 def scene_data():
@@ -194,13 +214,130 @@ def tex_file(name, key, kind):
 
 
 def tex_path(obj, kind, blend=None, key=None):
+    sh = sheet_of(obj) if blend is None and key is None else None
+    if sh is not None:
+        return sheet_tex_path(sh, kind)
     return os.path.join(tex_dir(blend), tex_file(obj.name, key or obj.ppd.key, kind))
 
 
 def psd_path(obj, name=None, blend=None, key=None):
-    """A PSD kept beside the textures: named as its canvas."""
+    """A PSD kept beside the textures: named as its canvas. A sheet's: where the sheet says."""
+    sh = sheet_of(obj) if blend is None and key is None and name is None else None
+    if sh is not None:
+        return project_abs(sh.psd)
     return os.path.join(tex_dir(blend),
                         f"{safe_part(name or obj.name)}_k{(key or obj.ppd.key)[:KEY_LEN]}.psd")
+
+
+# ------------------------------------------------------------------ Advance Setup: projects
+# A project is a folder holding ppd_project.json and the master .blend; its working files sit
+# below it (01.Bake). Every path the project stores is relative to that folder, so it works
+# from any drive letter. Outside a project nothing here changes how the add-on behaves.
+PROJECT_FILE = "ppd_project.json"
+FINAL_TEXTURES = "02.FinalTextures"
+_root_cache = {}
+
+
+def project_root(blend=None):
+    """The project folder the .blend is in (or below), '' when none."""
+    blend = bpy.data.filepath if blend is None else blend
+    if not blend:
+        return ""
+    d = os.path.dirname(os.path.abspath(blend))
+    hit = _root_cache.get(d)
+    if hit is not None:
+        return hit
+    found, cur = "", d
+    for _ in range(4):
+        if os.path.isfile(os.path.join(cur, PROJECT_FILE)):
+            found = cur
+            break
+        up = os.path.dirname(cur)
+        if up == cur:
+            break
+        cur = up
+    _root_cache[d] = found
+    return found
+
+
+def forget_projects():
+    _root_cache.clear()
+
+
+def in_project():
+    return bool(project_root())
+
+
+def project_abs(rel):
+    root = project_root()
+    return os.path.normpath(os.path.join(root, rel)) if root and rel else ""
+
+
+def project_rel(path):
+    root = project_root()
+    if not root or not path:
+        return ""
+    try:
+        return os.path.relpath(os.path.abspath(path), root).replace("\\", "/")
+    except ValueError:          # another drive
+        return ""
+
+
+def is_master(blend=None):
+    """The .blend that sits in the project folder itself (the rig)."""
+    blend = bpy.data.filepath if blend is None else blend
+    root = project_root(blend)
+    return bool(root) and os.path.normcase(os.path.dirname(os.path.abspath(blend))) == \
+        os.path.normcase(root)
+
+
+def sheet_by_id(sid):
+    if not sid:
+        return None
+    for sh in scene_data().sheets:
+        if sh.sid == sid:
+            return sh
+    return None
+
+
+def sheet_of(obj):
+    """obj's sheet - only inside a project, else None (the add-on's own naming applies)."""
+    sid = getattr(obj.ppd, "sheet", "")
+    if not sid or not in_project():
+        return None
+    return sheet_by_id(sid)
+
+
+def sheet_tex_file(sh, kind):
+    return f"{kind}_{safe_part(sh.label)}.png"
+
+
+def sheet_tex_path(sh, kind):
+    return os.path.join(project_abs(sh.folder), sheet_tex_file(sh, kind))
+
+
+def sheet_pieces(obj):
+    """The set-up objects of this file painted on obj's sheet, obj first."""
+    sid = obj.ppd.sheet
+    if not sid:
+        return [obj]
+    rest = [o for o in objects() if o != obj and o.ppd.sheet == sid]
+    return [obj] + sorted(rest, key=lambda o: o.name)
+
+
+def owns_sheet(sh, blend=None):
+    """This .blend bakes and paints the sheet (its owner)."""
+    blend = bpy.data.filepath if blend is None else blend
+    return bool(sh.owner) and project_rel(blend) == sh.owner
+
+
+def sheet_problem(obj):
+    """Why this file may not write obj's textures ('' = it may): only the sheet's owner
+    working file bakes, sends and unpacks it - the master only shows it."""
+    sh = sheet_of(obj)
+    if sh is None or owns_sheet(sh):
+        return ""
+    return f"Sheet '{sh.label}' is painted in {sh.owner or 'its working file'}, not here"
 
 
 def legacy_tex_path(name, kind, blend=None):
@@ -320,13 +457,16 @@ def keys_seen():
 
 
 def short_key(obj):
-    return obj.ppd.key[:KEY_LEN]
+    """The key a PSD carries: the sheet's in a project, else the object's."""
+    sh = sheet_of(obj)
+    return (sh.sid if sh is not None else obj.ppd.key)[:KEY_LEN]
 
 
 def canvas_name(obj):
     """The Procreate canvas: the object's name to read, its key to find it again after a
-    rename: 'Wheel_k3f9a2c'."""
-    return f"{safe_part(obj.name)}_k{short_key(obj)}"
+    rename: 'Wheel_k3f9a2c'. In a project: the sheet's label and key."""
+    sh = sheet_of(obj)
+    return f"{safe_part(sh.label if sh is not None else obj.name)}_k{short_key(obj)}"
 
 
 KEY_RE = re.compile(r"_k([0-9a-f]{%d,32})(?![0-9a-f])" % KEY_LEN, re.I)
@@ -339,7 +479,12 @@ def key_in(text, layer=False):
 
 
 def by_key(short):
-    """The set-up object whose key starts with `short`, None when none or several do."""
+    """The set-up object whose key starts with `short`, None when none or several do. In a
+    project the key may be a sheet's: its first piece in this file."""
+    if short and in_project():
+        pieces = [o for o in objects() if o.ppd.sheet and o.ppd.sheet.startswith(short)]
+        if pieces:
+            return sorted(pieces, key=lambda o: o.name)[0]
     hits = [o for o in objects() if short and o.ppd.key.startswith(short)]
     return hits[0] if len(hits) == 1 else None
 
@@ -360,7 +505,7 @@ def shade_colors(part):
     return [part.shadow, part.mid] + ([part.high] if part.shades == 3 else [])
 
 
-CLASSES = (PPD_Part, PPD_ObjectData, PPD_SceneData)
+CLASSES = (PPD_Part, PPD_ObjectData, PPD_Sheet, PPD_SceneData)
 
 
 def register():

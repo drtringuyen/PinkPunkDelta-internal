@@ -32,7 +32,35 @@ def problem(obj):
         return "The object has no faces yet"
     if not idn.bake_uv(obj):
         return "No UV map - unwrap it first"
-    return ""
+    return idn.sheet_problem(obj)
+
+
+@contextmanager
+def local_original(src):
+    """The Original as a local object for the bake. One linked from a library (Advance Setup:
+    00.HighMesh) gets a local stand-in for the bake only: a local object on the linked mesh,
+    with local copies of its materials - ALB bakes them as emission, so they must be
+    editable. Both go afterwards; the library is never touched."""
+    if src.library is None:
+        yield src
+        return
+    tmp = src.copy()
+    tmp.name = "PPD_BAKE_SOURCE"
+    mats = []
+    try:
+        tmp.matrix_world = src.matrix_world.copy()
+        for s in tmp.material_slots:
+            m = s.material
+            s.link = 'OBJECT'
+            if m is not None:
+                mc = m.copy()
+                mats.append(mc)
+                s.material = mc
+        yield tmp
+    finally:
+        bpy.data.objects.remove(tmp)
+        for m in mats:
+            bpy.data.materials.remove(m)
 
 
 @contextmanager
@@ -61,7 +89,7 @@ def _shown(context, objs):
     flags, linked = [], []
     try:
         for o in objs:
-            if o.name not in root.objects:
+            if o not in list(root.objects):     # by identity: a linked one may share the name
                 root.objects.link(o)
                 linked.append(o)
         vl.update()
@@ -266,40 +294,54 @@ def install(obj, kind, tmp):
     img.reload()
     img.colorspace_settings.name = idn.colorspace(kind)
     material.show_images(obj)
+    for o in idn.sheet_pieces(obj)[1:]:     # the other pieces on the sheet show it too
+        idn.set_image(o, kind, img)
+        material.show_images(o)
     return img
 
 
+def _bake_one(context, obj, src, kind, img, clear):
+    scene = context.scene
+    args = dict(use_selected_to_active=True, cage_extrusion=obj.ppd.cage,
+                max_ray_distance=0.0, margin=MARGIN, margin_type='EXTEND',
+                use_clear=clear, target='IMAGE_TEXTURES', save_mode='INTERNAL')
+    with _shown(context, [obj, src]), _plain_target(obj), \
+            _uv_active(obj, idn.bake_uv(obj)), _target_nodes(obj, img):
+        if kind == "ALB":
+            _configure(scene, 'EMIT')
+            with _as_emission(src):
+                bpy.ops.object.bake(type='EMIT', **args)
+            share = coverage(context, obj, src)
+            if share < 0.95:
+                notes.append(f"{obj.name}: only {share:.0%} of the faces reach "
+                             f"'{src.name}' within the Cage - the rest is smeared "
+                             "color. Check the Source Mesh and the Cage")
+        else:
+            _configure(scene, 'NORMAL')
+            bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', **args)
+
+
 def bake_kind(context, obj, kind):
-    """One 8K texture. The file on disk is only replaced once the bake came out."""
-    why = problem(obj)
-    if why:
-        raise RuntimeError(f"{obj.name}: {why}")
-    src = obj.ppd.original
+    """One 8K texture. The file on disk is only replaced once the bake came out. On a sheet
+    (Advance Setup) every piece of the sheet in this file bakes into the one image."""
+    pieces = idn.sheet_pieces(obj)
+    for o in pieces:
+        why = problem(o)
+        if why:
+            raise RuntimeError(f"{o.name}: {why}")
     scene = context.scene
     t0 = time.perf_counter()
     links.adopt_home()
-    material.ensure(obj)
+    for o in pieces:
+        material.ensure(o)
     img = bpy.data.images.new(TMP, idn.SIZE, idn.SIZE, alpha=False)
     img.colorspace_settings.name = idn.colorspace(kind)
     path = idn.tex_path(obj, kind) + ".part.png"
-    args = dict(use_selected_to_active=True, cage_extrusion=obj.ppd.cage,
-                max_ray_distance=0.0, margin=MARGIN, margin_type='EXTEND',
-                use_clear=True, target='IMAGE_TEXTURES', save_mode='INTERNAL')
     try:
-        with links.paused(), _state(scene), _shown(context, [obj, src]), \
-                _plain_target(obj), _uv_active(obj, idn.bake_uv(obj)), _target_nodes(obj, img):
-            if kind == "ALB":
-                _configure(scene, 'EMIT')
-                with _as_emission(src):
-                    bpy.ops.object.bake(type='EMIT', **args)
-                share = coverage(context, obj, src)
-                if share < 0.95:
-                    notes.append(f"{obj.name}: only {share:.0%} of the faces reach "
-                                 f"'{src.name}' within the Cage - the rest is smeared "
-                                 "color. Check the Source Mesh and the Cage")
-            else:
-                _configure(scene, 'NORMAL')
-                bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', **args)
+        with links.paused(), _state(scene):
+            for i, o in enumerate(pieces):
+                with local_original(o.ppd.original) as src:
+                    _bake_one(context, o, src, kind, img, clear=(i == 0))
         if _black(img):
             raise RuntimeError(f"{obj.name}: {kind} came out black, the file was not touched. "
                                "Check the Original and the Cage")

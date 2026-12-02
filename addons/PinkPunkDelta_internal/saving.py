@@ -44,7 +44,8 @@ class PPD_OT_save_as(bpy.types.Operator):
         return cls.__doc__
 
     def invoke(self, context, event):
-        if not idn.objects() or not bpy.data.filepath:
+        if not idn.objects() or not bpy.data.filepath or idn.in_project():
+            # a project's textures belong to its sheets, not to the .blend: nothing to fork
             return bpy.ops.wm.save_as_mainfile(
                 'INVOKE_DEFAULT', copy=self.copy,
                 show_save_modified_images_dialog=self.show_save_modified_images_dialog)
@@ -56,8 +57,9 @@ class PPD_OT_save_as(bpy.types.Operator):
         if not self.filepath:
             return {'CANCELLED'}
         path = _blend(self.filepath)
-        if not idn.objects() or not bpy.data.filepath:
-            return bpy.ops.wm.save_as_mainfile(filepath=path, copy=self.copy)
+        if not idn.objects() or not bpy.data.filepath or idn.in_project():
+            return bpy.ops.wm.save_as_mainfile(filepath=path, copy=self.copy,
+                                               relative_remap=True)
         if links.same(path, bpy.data.filepath):
             return bpy.ops.wm.save_mainfile()
         bpy.ops.ppd.fork_save('INVOKE_DEFAULT', filepath=path, copy=self.copy)
@@ -197,6 +199,8 @@ _keymaps = []
 def register():
     bpy.utils.register_class(PPD_OT_save_as)
     bpy.utils.register_class(PPD_OT_fork_save)
+    if idn.CUSTOMER:            # Blender's own Save As: the delivery has no keys to fork
+        return
     try:
         _patch_menu()
     except Exception:
