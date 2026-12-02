@@ -23,6 +23,8 @@ def problem(obj):
     src = obj.ppd.original
     if not bpy.data.filepath:
         return "Save the .blend first"
+    if idn.is_master():
+        return "Bake in the working file"
     why = idn.original_problem(obj)
     if why:
         return why

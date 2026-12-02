@@ -139,6 +139,10 @@ class PPD_ObjectData(bpy.types.PropertyGroup):
     sheet: StringProperty()
     work_file: StringProperty()
     received: StringProperty()      # master: the Send Back it last took; working file: the Send Out
+    # working file: the master's weights as last received (a fingerprint) - the master tells
+    # by it whether the rigger changed them since; and the mesh as last sent back or received
+    base_weights: StringProperty()
+    sent: StringProperty()
 
 
 class PPD_Sheet(bpy.types.PropertyGroup):

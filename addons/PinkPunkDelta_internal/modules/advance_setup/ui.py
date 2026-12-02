@@ -16,6 +16,7 @@ def _hand_over():
     if time.time() - _waiting["t"] > 2.0 or _waiting["file"] != bpy.data.filepath:
         role = project.role()
         _waiting["back"] = transfer.back_waiting() if role == 'MASTER' else []
+        _waiting["files"] = project.work_files() if role == 'MASTER' else []
         _waiting["out"] = transfer.out_waiting() if role == 'WORK' else None
         _waiting["t"], _waiting["file"] = time.time(), bpy.data.filepath
     return _waiting["back"], _waiting["out"]
@@ -114,29 +115,53 @@ class PINKPUNKDELTA_INTERNAL_PT_AdvanceSetup(bpy.types.Panel):
         back, out = _hand_over()
         box = layout.box()
         if role == 'WORK':
+            if out is not None:
+                col = box.column(align=True)
+                col.alert = True
+                rigged = any(p.get("rig") for p in out.get("pieces", []))
+                col.label(text="The master sent " + (
+                    "rigged pieces" if rigged else "pieces") + f" (by {out.get('by', '?')})",
+                    icon='ERROR')
+                col.operator("ppd.adv_receive_master",
+                             text=f"Receive from Master ({len(out.get('pieces', []))})",
+                             icon='IMPORT')
             n = len(transfer.pieces_here())
             box.operator("ppd.adv_send_back", text=f"Send Back to Master ({n} pieces)",
                          icon='EXPORT')
-            if out is not None:
+            loose = transfer.no_sheet()
+            if loose:
                 r = box.row()
-                r.alert = True
-                r.operator("ppd.adv_receive_master",
-                           text=f"Receive from Master ({len(out.get('pieces', []))}, "
-                                f"by {out.get('by', '?')})", icon='IMPORT')
+                r.active = False
+                r.label(text=f"{len(loose)} on no sheet yet", icon='INFO')
+            rigs = [o for o in bpy.data.objects if o.type == 'ARMATURE'
+                    and o.override_library is not None]
+            if rigs:
+                r = box.row(align=True)
+                r.label(text=", ".join(o.name for o in rigs) + ": the master's rig",
+                        icon='ARMATURE_DATA')
+                r.operator("ppd.adv_reload_rig", text="", icon='FILE_REFRESH')
             o = context.active_object
             if o is not None and o.type == 'MESH' and o.library is None and \
                     not o.ppd.is_setup and any(p.ppd.original == o for p in idn.objects()):
                 box.operator("ppd.adv_externalize", icon='LINK_BLEND')
         else:
+            box.operator("ppd.adv_send_new", icon='EXPORT')
             box.label(text="Working files", icon='FILE_BLEND')
-            if not back:
-                box.label(text="Nothing sent back yet")
-            for rel, data, new in back:
+            sent = {rel: (data, new) for rel, data, new in back}
+            files = _waiting.get("files", [])
+            if not files:
+                box.label(text="None yet")
+            for rel in files:
                 r = box.row(align=True)
-                r.label(text=f"{os.path.basename(rel)}  ({len(data.get('pieces', []))}, "
-                             f"by {data.get('by', '?')})")
+                data, new = sent.get(rel, ({}, False))
+                n_here = sum(1 for o in idn.objects() if o.ppd.work_file == rel)
+                text = f"{os.path.basename(rel)}  ({n_here} here"
+                text += (f", sent back by {data.get('by', '?')})" if data
+                         else ", nothing sent back yet)")
+                r.label(text=text)
                 sub = r.row(align=True)
                 sub.alert = new
+                sub.enabled = bool(data)
                 sub.operator("ppd.adv_receive", text="Receive", icon='IMPORT').work = rel
                 r.operator("ppd.adv_open_work", text="", icon='FILE_BLEND').work = rel
             r = box.row(align=True)

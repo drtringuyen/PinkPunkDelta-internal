@@ -412,23 +412,16 @@ def build_psd(sh, size=idn.SIZE):
 
 
 # ------------------------------------------------------------------ high-poly sources
-def externalize(obj):
-    """Move a high-poly source to 00.HighMesh/<name>.blend (with its textures in
-    00.HighMesh/textures) and link it back: the working file gets light, the bake appends
-    it for as long as it runs. Pieces baking from it keep it as their Original."""
+def write_high(obj):
+    """A high-poly source written to 00.HighMesh/<name>.blend, its textures to
+    00.HighMesh/textures (obj's images point there now). Returns the .blend."""
     root = idn.project_root()
     if not root or obj.library is not None or obj.type != 'MESH':
         raise RuntimeError("Only a local mesh of a project file")
     lib = os.path.join(root, HIGH, idn.safe_part(obj.name) + ".blend")
     tex = os.path.join(root, HIGH, "textures")
     os.makedirs(tex, exist_ok=True)
-    images = set()
-    for s in obj.material_slots:
-        if s.material and s.material.node_tree:
-            for n in s.material.node_tree.nodes:
-                if n.type == 'TEX_IMAGE' and n.image and n.image.source == 'FILE':
-                    images.add(n.image)
-    for img in images:              # the library's textures live beside it
+    for img in _images(obj):        # the library's textures live beside it
         if img.packed_file is not None:     # packed: written out, the library stays light
             fname = idn.safe_part(os.path.splitext(img.name)[0]) + "." + (
                 img.file_format.lower().replace("jpeg", "jpg") or "png")
@@ -445,10 +438,25 @@ def externalize(obj):
             if not os.path.isfile(dst):
                 shutil.copy2(src, dst)
             img.filepath = bpy.path.relpath(dst)
+    bpy.data.libraries.write(lib, {obj}, path_remap='RELATIVE_ALL', fake_user=False)
+    return lib
+
+
+def _images(obj):
+    return {n.image for s in obj.material_slots if s.material and s.material.node_tree
+            for n in s.material.node_tree.nodes
+            if n.type == 'TEX_IMAGE' and n.image and n.image.source == 'FILE'}
+
+
+def externalize(obj):
+    """Move a high-poly source to 00.HighMesh/<name>.blend (with its textures in
+    00.HighMesh/textures) and link it back: the working file gets light, the bake appends
+    it for as long as it runs. Pieces baking from it keep it as their Original."""
+    images = _images(obj)
+    lib = write_high(obj)
     name = obj.name
     users = [o for o in idn.objects() if o.ppd.original == obj]
     colls = list(obj.users_collection)
-    bpy.data.libraries.write(lib, {obj}, path_remap='RELATIVE_ALL', fake_user=False)
     mesh, mats = obj.data, [s.material for s in obj.material_slots if s.material]
     bpy.data.objects.remove(obj)
     if mesh.users == 0:

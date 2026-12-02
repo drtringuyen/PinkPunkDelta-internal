@@ -75,9 +75,36 @@ def draw_source_warning(layout, o):
     return fetch
 
 
+def elsewhere(o):
+    """o is baked and sent in another file: its sheet's owner, or (in the master) the
+    working file it went to."""
+    return bool(idn.sheet_problem(o) or (o.ppd.work_file and idn.is_master()))
+
+
+def draw_elsewhere(layout, o):
+    """When another file bakes o (the master shows a working file's piece): one line saying
+    where it is baked and sent, and a button that opens that file. True when drawn."""
+    if not elsewhere(o):
+        return False
+    sh = idn.sheet_of(o)
+    owner = sh.owner if sh is not None and idn.sheet_problem(o) else o.ppd.work_file
+    col = layout.column(align=True)
+    sub = col.row()
+    sub.active = False
+    sub.label(text=f"Baked & sent in {os.path.basename(owner) or 'its working file'}",
+              icon='LINKED')
+    if owner:
+        col.operator("ppd.adv_open_work", text=f"Open {os.path.basename(owner)}",
+                     icon='FILE_BLEND').work = owner
+    return True
+
+
 def draw_bake(layout, o, send=False):
     """[Source Mesh][picker][cage], then [Bake ALB + NOR], and with LiveLink on also
-    [Send] (the PSD to the iPad) and [Receive], each its own button."""
+    [Send] (the PSD to the iPad) and [Receive], each its own button. A piece whose sheet
+    another file owns gets only where to go instead."""
+    if draw_elsewhere(layout, o):
+        return
     sp = layout.split(factor=0.28)
     sp.label(text="Source Mesh")
     row = sp.row(align=True)
@@ -85,6 +112,12 @@ def draw_bake(layout, o, send=False):
     sub = row.row(align=True)
     sub.ui_units_x = 5
     sub.prop(o.ppd, "cage")
+    if idn.is_master():         # the master only binds: baking is the working file's
+        r = layout.row()
+        r.active = False
+        r.label(text="Bound here, baked in its working file: 2. Advance Setup > "
+                     "Send to Working File", icon='INFO')
+        return
     why = bake.problem(o)
     fetch = draw_source_warning(layout, o)
     if fetch is not None and why == idn.original_problem(o):
@@ -143,7 +176,7 @@ class PINKPUNKDELTA_INTERNAL_PT_Bakenlink(_Step):
             return
         link = module_manager.is_loaded("livelink")
         draw_bake(layout, o, send=link)
-        if link:
+        if link and not elsewhere(o) and not idn.is_master():
             from ..livelink import ui as link_ui
             link_ui.draw_sent(layout, o)
 

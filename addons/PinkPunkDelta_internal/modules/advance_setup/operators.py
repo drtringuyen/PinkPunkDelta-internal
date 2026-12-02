@@ -3,7 +3,7 @@ import os
 import subprocess
 
 import bpy
-from bpy.props import EnumProperty, IntProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
 from ... import identity as idn
@@ -335,8 +335,20 @@ class PPD_OT_adv_release(bpy.types.Operator):
 
 
 # ------------------------------------------------------------------ working file <-> master
+def _names(layout, title, names, icon='DOT', alert=False, most=8):
+    if not names:
+        return
+    col = layout.column(align=True)
+    col.alert = alert
+    col.label(text=title, icon=icon)
+    for n in names[:most]:
+        col.label(text="    " + n)
+    if len(names) > most:
+        col.label(text=f"    ... and {len(names) - most} more")
+
+
 class PPD_OT_adv_send_back(bpy.types.Operator):
-    """Send every piece of this working file (mesh, shading, sheet) to the master: it Receives it there"""
+    """Send every set-up piece of this working file (mesh, weights, shading, sheet) to the master: it Receives it there. The rig never goes back"""
     bl_idname = "ppd.adv_send_back"
     bl_label = "Send Back to Master"
     bl_options = {'REGISTER', 'UNDO'}
@@ -344,35 +356,58 @@ class PPD_OT_adv_send_back(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         return _need(cls, project.role() == 'WORK' and bool(transfer.pieces_here()),
-                     "A working file with pieces on sheets")
+                     "A working file with set-up pieces")
 
     def execute(self, context):
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        loose = [o.name for o in transfer.no_sheet()]
         try:
             n = transfer.send_back()
         except (RuntimeError, OSError) as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
+        if loose:
+            self.report({'WARNING'}, "On no sheet yet (sent, without textures): "
+                        + ", ".join(loose))
         self.report({'INFO'}, f"{n} pieces sent - Receive them in the master")
         return {'FINISHED'}
 
 
 class PPD_OT_adv_receive(bpy.types.Operator):
-    """Take what the working file sent back: new mesh and shading for its pieces (rig, parenting and weights stay), new pieces added"""
+    """Take what the working file sent back: new mesh, weights and shading for its pieces (the rig and parenting stay), new pieces added and rigged when their weights fit"""
     bl_idname = "ppd.adv_receive"
     bl_label = "Receive"
     bl_options = {'REGISTER', 'UNDO'}
 
     work: StringProperty()
+    weights: EnumProperty(
+        name="Weights", default='WORK',
+        items=(('WORK', "Working File's", "The weights painted in the working file win"),
+               ('MASTER', "Master's", "The weights painted here since win: the working "
+                                      "file's are dropped for these pieces")))
 
     @classmethod
     def poll(cls, context):
         return project.role() == 'MASTER'
 
+    def invoke(self, context, event):
+        self._clash = transfer.receive_conflicts(self.work)
+        if not self._clash:
+            return self.execute(context)
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def draw(self, context):
+        layout = self.layout
+        _names(layout, "Weights changed on both sides since the working file got them:",
+               getattr(self, "_clash", []), icon='ERROR', alert=True)
+        layout.prop(self, "weights", expand=True)
+
     def execute(self, context):
         if context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
         try:
-            lines = transfer.receive(self.work)
+            lines = transfer.receive(self.work, self.weights)
         except (RuntimeError, OSError) as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
@@ -382,8 +417,72 @@ class PPD_OT_adv_receive(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _placeholders(context):
+    return [o for o in context.selected_objects if o.type == 'MESH' and o.library is None
+            and o.ppd.is_setup and not o.ppd.work_file]
+
+
+class PPD_OT_adv_send_new(bpy.types.Operator):
+    """Send the selected placeholders to a working file (made when there is none). Each one's Source Mesh goes to 00.HighMesh, is linked there, and leaves the master"""
+    bl_idname = "ppd.adv_send_new"
+    bl_label = "Send to Working File"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    name: StringProperty(name="Working File", description="Its name in 01.Bake")
+    open_file: BoolProperty(name="Open it", default=True)
+
+    @classmethod
+    def poll(cls, context):
+        return _need(cls, project.role() == 'MASTER' and bool(_placeholders(context)),
+                     "In the master: select set-up placeholders not in a working file yet")
+
+    def invoke(self, context, event):
+        objs = _placeholders(context)
+        a = context.active_object
+        if not self.name:
+            self.name = (a if a in objs else objs[0]).name
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "name")
+        rel = transfer.work_rel(self.name or "Work")
+        exists = os.path.isfile(idn.project_abs(rel))
+        layout.label(text=f"{rel}: " + ("there already - it gets these pieces" if exists
+                                        else "a new working file"),
+                     icon='FILE_BLEND')
+        objs = _placeholders(context)
+        _names(layout, "Pieces:", [o.name for o in objs], icon='MESH_DATA')
+        highs = sorted({o.ppd.original.name for o in objs if o.ppd.original is not None})
+        _names(layout, "To 00.HighMesh, then gone from the master:", highs, icon='TRASH')
+        none = [o.name for o in objs if o.ppd.original is None]
+        _names(layout, "No Source Mesh (pick it there):", none, icon='ERROR', alert=True)
+        layout.prop(self, "open_file")
+
+    def execute(self, context):
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        if not self.name.strip():
+            self.report({'ERROR'}, "Name the working file")
+            return {'CANCELLED'}
+        objs = _placeholders(context)
+        if transfer.unsaved_rig(objs):
+            bpy.ops.wm.save_mainfile()
+        if context.window is not None:
+            context.window.cursor_set('WAIT')
+        try:
+            _rel, lines = transfer.send_new(objs, self.name, self.open_file)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            self.report({'ERROR'}, str(e))
+            return {'CANCELLED'}
+        for ln in lines[1:]:
+            self.report({'INFO'}, ln)
+        self.report({'INFO'}, lines[0])
+        return {'FINISHED'}
+
+
 class PPD_OT_adv_send_out(bpy.types.Operator):
-    """Send the rigger's mesh of the selected pieces to their working files and open them: there, Receive from Master takes it"""
+    """Send the master's mesh and weights of the selected pieces to their working files and open them. Rigged pieces: the master is saved first, the working file links the rig from it"""
     bl_idname = "ppd.adv_send_out"
     bl_label = "Send Out"
     bl_options = {'REGISTER', 'UNDO'}
@@ -394,11 +493,29 @@ class PPD_OT_adv_send_out(bpy.types.Operator):
             o.type == 'MESH' and o.ppd.work_file for o in context.selected_objects),
             "In the master: select pieces")
 
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def draw(self, context):
+        layout = self.layout
+        objs = [o for o in context.selected_objects if o.type == 'MESH' and o.ppd.work_file]
+        files = sorted({os.path.basename(o.ppd.work_file) for o in objs})
+        _names(layout, "Sent to " + ", ".join(files) + ":", [o.name for o in objs],
+               icon='EXPORT')
+        layout.label(text="There they replace the working file's mesh (it asks first)",
+                     icon='INFO')
+        if transfer.unsaved_rig(objs):
+            layout.label(text="The master is saved first: the rig is linked from it",
+                         icon='FILE_TICK')
+
     def execute(self, context):
         if context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
+        objs = [o for o in context.selected_objects if o.type == 'MESH']
+        if transfer.unsaved_rig(objs):
+            bpy.ops.wm.save_mainfile()
         try:
-            files = transfer.send_out([o for o in context.selected_objects if o.type == 'MESH'])
+            files = transfer.send_out(objs)
         except (RuntimeError, OSError) as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
@@ -407,7 +524,7 @@ class PPD_OT_adv_send_out(bpy.types.Operator):
 
 
 class PPD_OT_adv_receive_master(bpy.types.Operator):
-    """Take the master's mesh for the pieces it sent: the old mesh is kept in 'old version'"""
+    """Take what the master sent: its mesh replaces the working file's (the old one is kept in 'old version'), new pieces arrive, the rig is linked from the master"""
     bl_idname = "ppd.adv_receive_master"
     bl_label = "Receive from Master"
     bl_options = {'REGISTER', 'UNDO'}
@@ -415,6 +532,24 @@ class PPD_OT_adv_receive_master(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         return project.role() == 'WORK'
+
+    def invoke(self, context, event):
+        if transfer.out_waiting() is None:
+            self.report({'INFO'}, "Nothing new from the master")
+            return {'CANCELLED'}
+        return context.window_manager.invoke_props_dialog(self, width=440,
+                                                          confirm_text="Overwrite")
+
+    def draw(self, context):
+        layout = self.layout
+        s = transfer.out_summary()
+        layout.label(text=f"From the master, sent by {s['by']}", icon='IMPORT')
+        _names(layout, "Overwritten by the master's version:", s["replace"], icon='FILE_REFRESH')
+        _names(layout, "Changed here since the last Send Back - those changes are lost "
+                       "(kept in 'old version'):", s["changed"], icon='ERROR', alert=True)
+        _names(layout, "New pieces:", s["new"], icon='ADD')
+        _names(layout, "Rig, linked from the master (not editable here):", s["rigs"],
+               icon='ARMATURE_DATA')
 
     def execute(self, context):
         if context.mode != 'OBJECT':
@@ -425,6 +560,21 @@ class PPD_OT_adv_receive_master(bpy.types.Operator):
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
         self.report({'INFO'}, "; ".join(lines))
+        return {'FINISHED'}
+
+
+class PPD_OT_adv_reload_rig(bpy.types.Operator):
+    """Read the master's rig again, as it is saved now"""
+    bl_idname = "ppd.adv_reload_rig"
+    bl_label = "Reload Rig"
+
+    @classmethod
+    def poll(cls, context):
+        return project.role() == 'WORK'
+
+    def execute(self, context):
+        n = transfer.reload_rigs()
+        self.report({'INFO'}, f"{n} rig(s) reloaded" if n else "No rig linked from the master")
         return {'FINISHED'}
 
 
@@ -542,7 +692,8 @@ CLASSES = (PPD_OT_adv_new_project, PPD_OT_adv_set_export, PPD_OT_adv_new_sheet,
            PPD_OT_adv_assign, PPD_OT_adv_unassign, PPD_OT_adv_scan, PPD_OT_adv_relink_psd,
            PPD_OT_adv_relink_folder, PPD_OT_adv_unpack_file, PPD_OT_adv_unpack_sheet,
            PPD_OT_adv_open_psd, PPD_OT_adv_release, PPD_OT_adv_send_back, PPD_OT_adv_receive,
-           PPD_OT_adv_send_out, PPD_OT_adv_receive_master, PPD_OT_adv_open_work,
+           PPD_OT_adv_send_new, PPD_OT_adv_send_out, PPD_OT_adv_receive_master,
+           PPD_OT_adv_reload_rig, PPD_OT_adv_open_work,
            PPD_OT_adv_externalize, PPD_OT_adv_export, PPD_OT_adv_check)
 
 
