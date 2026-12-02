@@ -173,19 +173,6 @@ def upscale(px, f):
     return px if f == 1 else np.repeat(np.repeat(px, f, axis=0), f, axis=1)
 
 
-def _alb_layer_name(obj):
-    """'ALB stylized (WATERCOLOR)' when the ALB is the one 1.6 Stylization made, else 'ALB'.
-    Only the layer is named so: its group stays 'ALB', which is what Receive looks for."""
-    from ... import module_manager
-    if not module_manager.is_loaded("stylization"):
-        return "ALB"
-    from ..stylization import style
-    if not style.looks_stylized(obj):
-        return "ALB"
-    group = style.read_meta(style.find_original(obj)).get("group", "")
-    return f"ALB stylized ({group})" if group else "ALB stylized"
-
-
 def stack(obj, size=idn.SIZE, settings=None):
     """The layers of the PSD, top first, as Procreate shows them; and its preview.
     settings: {layer: {"on": bool, "detail": 1 | 2 | 4}} (livelink.core.psd_layers), None =
@@ -219,9 +206,9 @@ def stack(obj, size=idn.SIZE, settings=None):
     if px["ALB"] is not None and base[..., 3].any():
         clear_outside(px["ALB"], grow(base[..., 3] > 0))
 
-    def group(name, layer, blend="norm", visible=True, layer_name=None):
+    def group(name, layer, blend="norm", visible=True):
         return {"name": name, "visible": visible,
-                "children": [{"name": layer_name or name, "px": layer, "blend": blend}]}
+                "children": [{"name": name, "px": layer, "blend": blend}]}
 
     f = detail("UV")
     uv = None
@@ -234,7 +221,7 @@ def stack(obj, size=idn.SIZE, settings=None):
     for k, layer in (("SHD", group("SHD", px["SHD"] if px["SHD"] is not None else _gray(size),
                                    "over")),
                      ("TEX", group("TEX", px["TEX"])),
-                     ("ALB", group("ALB", px["ALB"], layer_name=_alb_layer_name(obj))),
+                     ("ALB", group("ALB", px["ALB"])),
                      ("BASE", group("BASE", base)),
                      ("NOR", group("NOR", px["NOR"], visible=False))):
         if on(k):

@@ -362,7 +362,8 @@ def unpack_psd(path, sh):
     os.makedirs(stage, exist_ok=True)
     try:
         item, problem = srv.unpack_psd(os.path.splitext(os.path.basename(path))[0], data,
-                                       lambda ext: os.path.join(stage, uuid.uuid4().hex + ext))
+                                       lambda ext: os.path.join(stage, uuid.uuid4().hex + ext),
+                                       visible_only=not idn.scene_data().unpack_all_layers)
         if problem:
             raise RuntimeError(problem)
         msg = core.deliver(obj, item)

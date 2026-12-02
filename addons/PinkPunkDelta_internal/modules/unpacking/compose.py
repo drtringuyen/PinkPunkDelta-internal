@@ -3,8 +3,9 @@ LiveLink server's threads.
 
 Inside a texture's group (ALB, NOR, TEX or SHD) everything is merged so it looks as it did in
 Procreate, with every layer turned on (one hidden on the iPad by mistake would lose the
-painting); masks, clipping masks, opacity and blend modes are
-applied. The group itself - its blend mode and opacity against what lies below it - is not
+painting) - or, with visible_only, only the layers turned on (Photoshop: hidden means not
+used; the texture's own group counts either way); masks, clipping masks, opacity and blend
+modes are applied. The group itself - its blend mode and opacity against what lies below it - is not
 applied: the image comes out plain and those two settings are handed back, for Blender to
 apply in the shader. A group that only holds one layer hands back that layer's mode and
 opacity the same way.
@@ -416,8 +417,9 @@ def composite(back, src, mode, opacity=1.0, atop=False):
 
 
 class Merger:
-    def __init__(self, psd):
+    def __init__(self, psd, visible_only=False):
         self.psd = psd
+        self.visible_only = visible_only
 
     def node(self, n, y0, y1, plain=False):
         """A layer or a group as premultiplied pixels (a group merged on its own). plain:
@@ -439,9 +441,14 @@ class Merger:
             while i < len(items) and items[i].clip and not items[i].group:
                 clipped.append(items[i])
                 i += 1
-            # hidden or not: every layer and group counts (see the docstring above)
+            # hidden or not: every layer and group counts (see the docstring above), unless
+            # visible_only: then a hidden layer is left out, and so are the ones clipped to it
+            if self.visible_only and not base.visible:
+                continue
             px = self.node(base, y0, y1)
             for c in clipped:
+                if self.visible_only and not c.visible:
+                    continue
                 composite(px, self.psd.pixels(c, y0, y1), c.blend, c.opacity / 255, atop=True)
             mode, opacity = (override or {}).get(id(base), (base.blend, base.opacity / 255))
             composite(out, px, mode, opacity)
@@ -449,7 +456,7 @@ class Merger:
 
 
 # ------------------------------------------------------------------ one texture out
-def plan(psd, kind):
+def plan(psd, kind, visible_only=False):
     """(node, remembered (blend key, opacity 0-1), override) for a texture, None if absent."""
     root = psd.find(kind)
     if root is None:
@@ -457,7 +464,7 @@ def plan(psd, kind):
     remember = (root.blend, root.opacity / 255)
     override = {}
     if root.group:
-        shown = list(root.children)     # every layer counts, hidden or not
+        shown = [c for c in root.children if c.visible or not visible_only]
         if remember[0] in ("norm", "pass") and remember[1] >= 1.0 and len(shown) == 1 \
                 and not shown[0].group and not shown[0].clip:
             only = shown[0]
@@ -467,10 +474,10 @@ def plan(psd, kind):
     return root, remember, override
 
 
-def bands_of(psd, root, override, background=None, seen=None):
+def bands_of(psd, root, override, background=None, seen=None, visible_only=False):
     """Straight uint8 RGBA rows of the merged texture, BAND rows at a time. seen: a list whose
     first item turns True once a pixel is not transparent (before the background)."""
-    m = Merger(psd)
+    m = Merger(psd, visible_only)
     for y0 in range(0, psd.H, BAND):
         y1 = min(psd.H, y0 + BAND)
         if root.group:
@@ -491,21 +498,24 @@ def bands_of(psd, root, override, background=None, seen=None):
         yield out
 
 
-def extract(data, kinds, stage, ignore=("uv layout", "base", "background", "background color")):
+def extract(data, kinds, stage, ignore=("uv layout", "base", "background", "background color"),
+            visible_only=False):
     """Every texture of `kinds` found in the PSD, merged, as a PNG at stage('.png').
+    visible_only: hidden layers are left out (default: every layer counts).
     Returns ({kind: {"path": path or '' (empty), "blend": Blender mode, "mode": PSD key,
     "opacity": 0-1}}, unused top-level names, canvas size)."""
     psd = PSD(data)
     found = {}
     for kind in kinds:
-        p = plan(psd, kind)
+        p = plan(psd, kind, visible_only)
         if p is None:
             continue
         root, (mode, opacity), override = p
         path = stage(".png")
         seen = [False]
         write_png(path, psd.W, psd.H, bands_of(
-            psd, root, override, FLAT_NORMAL if kind.upper() == "NOR" else None, seen))
+            psd, root, override, FLAT_NORMAL if kind.upper() == "NOR" else None, seen,
+            visible_only))
         filled = seen[0]
         found[kind] = {"path": path if filled else "", "mode": mode, "opacity": opacity,
                        "blend": BLENDER_MODE.get(mode, "MIX")}

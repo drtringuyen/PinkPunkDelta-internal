@@ -98,11 +98,12 @@ class LinkServer:
         return self.submit(item)
 
 
-def unpack_psd(stem, data, stage):
+def unpack_psd(stem, data, stage, visible_only=False):
     """A PSD's ALB / NOR / TEX / SHD groups as image files (stage(ext) gives each a path).
-    Returns (item, '') or (None, the warning). Also used by the Receive button."""
+    Returns (item, '') or (None, the warning). Also used by the Receive button.
+    visible_only: hidden layers are left out (default: every layer counts, see compose)."""
     item = {"stem": stem, "psd": True, "files": {}, "note": "", "blend": {}}
-    found, unused, _size = compose.extract(data, KINDS, stage)
+    found, unused, _size = compose.extract(data, KINDS, stage, visible_only=visible_only)
     item["key"] = uv_key(data)
     for kind, f in found.items():
         if not f["path"]:

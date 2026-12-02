@@ -40,6 +40,13 @@ class PPD_UL_sheets(bpy.types.UIList):
         sub.label(text=os.path.splitext(os.path.basename(sh.owner))[0] if not mine else "")
 
 
+def _all_layers_toggle(row):
+    """Unpack: every layer on (default), or the PSD's own visibility kept."""
+    d = idn.scene_data()
+    row.prop(d, "unpack_all_layers", text="",
+             icon='HIDE_OFF' if d.unpack_all_layers else 'HIDE_ON')
+
+
 def _draw_sheet(layout, sh):
     box = layout.box()
     col = box.column(align=True)
@@ -62,6 +69,7 @@ def _draw_sheet(layout, sh):
         sub = row.row(align=True)
         sub.alert = changed
         sub.operator("ppd.adv_unpack_sheet", text="Unpack PSD", icon='IMPORT')
+        _all_layers_toggle(row)
         if by:
             row.operator("ppd.adv_release", text="", icon='UNLOCKED')
     if by:
@@ -110,7 +118,9 @@ class PINKPUNKDELTA_INTERNAL_PT_AdvanceSetup(bpy.types.Panel):
         if 0 <= s.active_sheet < len(s.sheets):
             _draw_sheet(layout, s.sheets[s.active_sheet])
         if role == 'WORK':
-            layout.operator("ppd.adv_unpack_file", icon='IMPORT')
+            row = layout.row(align=True)
+            row.operator("ppd.adv_unpack_file", icon='IMPORT')
+            _all_layers_toggle(row)
 
         back, out = _hand_over()
         box = layout.box()

@@ -15,7 +15,6 @@ ALL_MODULES = [    {"name": "setup", "op": "pinkpunkdelta_internal.toggle_setup"
     {"name": "palette", "op": "pinkpunkdelta_internal.toggle_palette", "icon": "COLOR"},
     {"name": "advance_setup", "op": "pinkpunkdelta_internal.toggle_advance_setup", "icon": "OUTLINER"},
     {"name": "lineart", "op": "pinkpunkdelta_internal.toggle_lineart", "icon": "MOD_LINEART"},
-    {"name": "stylization", "op": "pinkpunkdelta_internal.toggle_stylization", "icon": "BRUSH_DATA"},
 ]
 
 
