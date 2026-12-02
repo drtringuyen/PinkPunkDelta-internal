@@ -322,6 +322,8 @@ def _newest_psd(obj):
         mtime = e.stat().st_mtime
         if time.time() - mtime < 2.0:      # the iPad may still be writing it
             continue
+        if watch.received(e.path):          # taken in already: its copy is in Received
+            continue
         if any(find_object(n) == obj for n in watch.names_of(stem)):
             hits.append((mtime, e.path))
     return max(hits)[1] if hits else ""
@@ -353,7 +355,7 @@ def receive_file(obj, path):
     folder = os.path.normcase(os.path.abspath(watch_folder()))
     if os.path.normcase(os.path.dirname(os.path.abspath(path))) == folder:
         try:
-            watch.keep(path)    # done: into Received, as the watcher does
+            watch.keep(path, data)      # done: a copy into Received, as the watcher does
         except OSError:
             pass
     _psd_cache.clear()

@@ -1,5 +1,5 @@
 """Watches the PPD_Procreate folder of this PC: a PSD the iPad saves there (Procreate: Share > PSD >
-Save to Files) is imported like an upload and then moved to PPD_Procreate/Received - the artwork stays in Procreate.
+Save to Files) is imported like an upload and then copied to PPD_Procreate/Received - the artwork stays in Procreate.
 Runs in a thread and never touches bpy."""
 import json
 import os
@@ -22,12 +22,38 @@ def folder():
 RECEIVED = "Received"
 
 
-def keep(path):
-    """An imported PSD goes to PPD_Procreate/Received (the newest of a name replaces the older
-    one) instead of being deleted: to look into it, or to take it in again."""
-    dest = os.path.join(os.path.dirname(path), RECEIVED)
-    os.makedirs(dest, exist_ok=True)
-    os.replace(path, os.path.join(dest, os.path.basename(path)))
+def _kept(path):
+    return os.path.join(os.path.dirname(path), RECEIVED, os.path.basename(path))
+
+
+def keep(path, data=None):
+    """An imported PSD is copied to PPD_Procreate/Received (the newest of a name replaces the older
+    one): to look into it, or to take it in again. The original stays where the iPad saved it -
+    moving it away left the iPad's cached folder stale, and its next overwrite of the same name
+    failed (Files: OSStatus -8062) until the share was ejected. data: the bytes already read, so
+    the iPad's file is not opened again. The copy gets the original's time: see received()."""
+    st = os.stat(path)
+    dest = _kept(path)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    if data is None:
+        with open(path, "rb") as f:
+            data = f.read()
+    tmp = dest + ".part"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    os.replace(tmp, dest)
+
+
+def received(path, st=None):
+    """True when the PSD at path was imported already: Received holds a copy of the same size
+    and time (keep() gives the copy the original's time). A new save of the name changes both."""
+    try:
+        st = st or os.stat(path)
+        k = os.stat(_kept(path))
+    except OSError:
+        return False
+    return k.st_size == st.st_size and k.st_mtime_ns == st.st_mtime_ns
 
 
 def names_of(stem):
@@ -82,6 +108,8 @@ class Watcher:
         for e in os.scandir(self.path):
             if e.name.lower().endswith(".psd") and not e.name.startswith((".", "~")):
                 st = os.stat(e.path)
+                if received(e.path, st):        # taken in already (here or by the Receive button)
+                    continue
                 files.append((st.st_mtime, st.st_size, e.path))
         for mtime, size, path in sorted(files):     # the newest last: it wins
             stamp = [round(mtime, 2), size]
@@ -142,6 +170,6 @@ class Watcher:
             try:
                 st = os.stat(path)
                 if [round(st.st_mtime, 2), st.st_size] == stamp:    # not saved again meanwhile
-                    keep(path)
+                    keep(path, data)
             except OSError:
                 pass                        # still open on the iPad: it is not imported again

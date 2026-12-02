@@ -19,7 +19,7 @@ import PinkPunkDelta_internal as addon          # noqa: E402
 addon.register()
 from PinkPunkDelta_internal import identity as idn, links, material     # noqa: E402
 from PinkPunkDelta_internal.modules.bakenlink import bake               # noqa: E402
-from PinkPunkDelta_internal.modules.livelink import core, pc, prepare, psd, qr  # noqa: E402
+from PinkPunkDelta_internal.modules.livelink import core, pc, prepare, psd, qr, watch  # noqa: E402
 from PinkPunkDelta_internal.modules.qol import cleanup                  # noqa: E402
 from PinkPunkDelta_internal.modules.unpacking import compose            # noqa: E402
 
@@ -381,7 +381,10 @@ def run():
             f.write(body)
         ok(wait(lambda: os.path.getmtime(shd_file) != before), name + " is imported")
         ok(wait(lambda: len(core.watcher.done) > 0 and any(name in k for k in core.watcher.done)), "and noted")
-        ok(wait(lambda: not os.path.exists(os.path.join(drive, name))), "and removed")
+        src = os.path.join(drive, name)
+        ok(wait(lambda: watch.received(src)), "and copied to Received")
+        ok(os.path.isfile(src), "the iPad's file stays: its overwrite of the name must work")
+        ok(not core.newest_psd(low, fresh=True), "Receive is off: nothing new waits")
     before = os.path.getmtime(shd_file)
     with open(os.path.join(drive, "Renamed.psd"), "wb") as f:
         f.write(keyed)
@@ -391,13 +394,13 @@ def run():
         f.write(body)
     ok(wait(lambda: any("Nobody" in x for x in core.log_lines)), "a stranger is left alone")
     ok(os.path.isfile(os.path.join(drive, "Nobody.psd")), "and kept")
-    name = os.path.join(drive, "Wheel.psd")    # imported, but could not be removed
+    name = os.path.join(drive, "Wheel.psd")    # the iPad overwrites an imported one, holds it open
     with open(name, "wb") as f:
         f.write(body)
     held = open(name, "rb")
     before = os.path.getmtime(shd_file)
-    ok(wait(lambda: os.path.getmtime(shd_file) != before), "imported while it is held open")
-    wait(lambda: False, 6)
+    ok(wait(lambda: os.path.getmtime(shd_file) != before), "an overwrite is imported, held open")
+    ok(wait(lambda: watch.received(name)), "and its new copy is in Received")
     held.close()
     ok(os.path.isfile(name), "a file in use stays")
     before = os.path.getmtime(shd_file)
