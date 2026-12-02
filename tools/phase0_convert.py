@@ -14,6 +14,11 @@ spec.json:
   high      [new names]             the high-poly sources -> 00.HighMesh
   psd       {"old file in old_dir": "sheet label"}
   extra     {"old path in old_dir": "path in root"}  reference files, copied
+
+Run again on a newer old file: a piece keeps the key its working file last sent back (by its
+new name) and a sheet already in 02.FinalTextures (by label) is taken over, not made anew -
+the master replaces those pieces instead of adding them twice. A sheet texture is replaced
+only by a newer one (the replaced file goes to the sheet's _previous).
 """
 import json
 import os
@@ -86,6 +91,36 @@ for rel_old, rel_new in spec.get("extra", {}).items():
         shutil.copy2(src, dst)
     say("copied", rel_old, "->", rel_new)
 
+# ---------------------------------------------------------------- an earlier run: keys, sheets
+_stem = os.path.splitext(os.path.basename(spec["dst"]))[0]
+_back = project.read_json(os.path.join(os.path.dirname(spec["dst"]), "_handoff",
+                                       _stem + ".back.json")) or {}
+KEYS = {p["name"]: p["key"] for p in _back.get("pieces", []) if p.get("key")}
+SHEETS = {}
+_final = os.path.join(ROOT, "02.FinalTextures")
+for e in (os.scandir(_final) if os.path.isdir(_final) else ()):
+    d = project.read_json(os.path.join(e.path, "sheet.json")) if e.is_dir() else None
+    if d and d.get("sid") and d.get("label"):
+        SHEETS[d["label"]] = d
+
+
+def newer_textures(obj, sh):
+    """obj's textures onto sheet sh where they are newer than the sheet's files."""
+    for kind in idn.KINDS:
+        img = idn.image(obj, kind)
+        src = idn.abspath(img) if img else ""
+        dst = idn.sheet_tex_path(sh, kind)
+        if not (src and os.path.isfile(src) and os.path.isfile(dst)):
+            continue                        # none here yet: assign() copies it
+        if os.path.getmtime(src) <= os.path.getmtime(dst):
+            continue
+        prev = os.path.join(os.path.dirname(dst), "_previous")
+        os.makedirs(prev, exist_ok=True)
+        shutil.copy2(dst, os.path.join(prev, os.path.basename(dst)))
+        shutil.copy2(src, dst)
+        say("newer", kind, os.path.basename(src), "->", os.path.relpath(dst, ROOT))
+
+
 # ---------------------------------------------------------------- the old file, opened only
 bpy.ops.wm.open_mainfile(filepath=spec["src"], load_ui=False)
 os.makedirs(os.path.dirname(spec["dst"]), exist_ok=True)
@@ -124,11 +159,18 @@ for p in spec["pieces"]:
     o = bpy.data.objects[p["obj"]]
     if not o.ppd.is_setup:
         raise RuntimeError(f"{o.name} is not set up")
-    o.ppd.key = idn.new_key()       # the old file keeps its keys: LiveLink never mixes them up
+    # the old file keeps its keys: LiveLink never mixes them up
+    o.ppd.key = KEYS.get(o.name) or idn.new_key()
+    say("key", o.name, "kept" if o.name in KEYS else "new")
     groups.setdefault(p["sheet"], []).append(o)
 for label, objs in groups.items():
     old_imgs = {(o, k): idn.image(o, k) for o in objs for k in idn.KINDS}
-    sh = project.new_sheet(label)
+    if label in SHEETS:
+        sh = project.take_sheet(SHEETS[label])
+        sh.owner = project.this_rel()
+        newer_textures(objs[0], sh)
+    else:
+        sh = project.new_sheet(label)
     project.assign(objs, sh)
     for (o, k), old in old_imgs.items():    # other users of the old texture: the sheet's now
         new = idn.image(o, k)
