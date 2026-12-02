@@ -76,6 +76,7 @@ class PINKPUNKDELTA_INTERNAL_PT_MainPanel(bpy.types.Panel):
 #   1. Color & Texture      the active object, one sub-step per module:
 #        1.1 Setup Object (setup)   1.2 Split Parts (parts)   1.3 Bake & Send (bakenlink)
 #        1.4 Textures (bakenlink)   1.5 Receive from iPad (unpacking)
+#        1.6 Stylization (stylization) a Photoshop PSD group merged into a new ALB
 #   2. Line Art             (lineart module) a Grease Pencil LineArt object for a collection
 # then Quality of Life (qol). A module switched off in Infos hides its sub-step.
 COLOR_PANEL = "PINKPUNKDELTA_INTERNAL_PT_color"

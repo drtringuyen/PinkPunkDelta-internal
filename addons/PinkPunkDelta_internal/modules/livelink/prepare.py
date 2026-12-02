@@ -164,6 +164,19 @@ def _gray(size):
     return out
 
 
+def _alb_layer_name(obj):
+    """'ALB stylized (WATERCOLOR)' when the ALB is the one 1.6 Stylization made, else 'ALB'.
+    Only the layer is named so: its group stays 'ALB', which is what Receive looks for."""
+    from ... import module_manager
+    if not module_manager.is_loaded("stylization"):
+        return "ALB"
+    from ..stylization import style
+    if not style.looks_stylized(obj):
+        return "ALB"
+    group = style.read_meta(style.find_original(obj)).get("group", "")
+    return f"ALB stylized ({group})" if group else "ALB stylized"
+
+
 def stack(obj, size=idn.SIZE):
     """The layers of the PSD, top first, as Procreate shows them; and its preview."""
     if obj.mode == 'EDIT':
@@ -176,15 +189,15 @@ def stack(obj, size=idn.SIZE):
     if px["ALB"] is not None and base[..., 3].any():
         clear_outside(px["ALB"], grow(base[..., 3] > 0))
 
-    def group(name, layer, blend="norm", visible=True):
+    def group(name, layer, blend="norm", visible=True, layer_name=None):
         return {"name": name, "visible": visible,
-                "children": [{"name": name, "px": layer, "blend": blend}]}
+                "children": [{"name": layer_name or name, "px": layer, "blend": blend}]}
 
     layers = [{"name": f"UV layout k{idn.short_key(obj)}", "px": uv_layout(obj, size),
                "opacity": UV_OPACITY},
               group("SHD", px["SHD"] if px["SHD"] is not None else _gray(size), "over"),
               group("TEX", px["TEX"]),
-              group("ALB", px["ALB"]),
+              group("ALB", px["ALB"], layer_name=_alb_layer_name(obj)),
               group("BASE", base),
               group("NOR", px["NOR"], visible=False)]
     preview = base

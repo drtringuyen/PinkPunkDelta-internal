@@ -3,7 +3,9 @@ LineArt object of the PPD scene setup - Line Art modifier into layer "Layer" wit
 material, then "GP Taper & Wobble" (geometry nodes) tapering the stroke ends and wobbling the
 thickness along the line."""
 import bpy
-from bpy.props import PointerProperty
+from bpy.props import EnumProperty, PointerProperty, StringProperty
+
+from . import hand
 
 OBJ = "LineArt"
 LAYER = "Layer"
@@ -292,7 +294,66 @@ class PPD_OT_lineart_source_from_active(bpy.types.Operator):
         return {'FINISHED'}
 
 
-CLASSES = (PPD_LINEART, PPD_OT_lineart_add, PPD_OT_lineart_source_from_active)
+class _OnObject:
+    object_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def target(self):
+        o = bpy.data.objects.get(self.object_name)
+        return o if o is not None and o.type == 'GREASEPENCIL' else None
+
+
+class PPD_OT_lineart_hand(_OnObject, bpy.types.Operator):
+    """Hand-Drawn on / off: stroke breaks at corners, smoothed lines, overshooting ends and a
+    gentle wobble (Grease Pencil modifiers, before Taper & Wobble)"""
+    bl_idname = "ppd.lineart_hand"
+    bl_label = "Hand-Drawn"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        o = self.target()
+        if o is None:
+            return {'CANCELLED'}
+        if hand.is_on(o):
+            hand.turn_off(o)
+        else:
+            hand.turn_on(o)
+        return {'FINISHED'}
+
+
+EXTRAS = [
+    ('BOIL', "Boil", "The wobble changes every few frames, like redrawn animation"),
+    (hand.OVERLAP, "Overlap", "Long lines drawn as a few shorter strokes that overlap a little where they meet, like a hand lifting and starting again"),
+    (hand.PRESSURE, "Pressure", "Pencil pressure: strength and thickness vary along "
+                                "the line"),
+    (hand.INNER, "Inner Lines", "Creases, edge marks and intersections thinner than "
+                                "the outline")]
+
+
+class PPD_OT_lineart_hand_extra(_OnObject, bpy.types.Operator):
+    """Turn this Hand-Drawn extra on or off"""
+    bl_idname = "ppd.lineart_hand_extra"
+    bl_label = "Hand-Drawn Extra"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    extra: EnumProperty(items=EXTRAS)
+
+    @classmethod
+    def description(cls, context, props):
+        return next(i[2] for i in EXTRAS if i[0] == props.extra)
+
+    def execute(self, context):
+        o = self.target()
+        if o is None:
+            return {'CANCELLED'}
+        if self.extra == 'BOIL':
+            hand.set_boil(o, not hand.boil(o))
+        else:
+            hand.set_extra(o, self.extra, not hand.has_extra(o, self.extra))
+        return {'FINISHED'}
+
+
+CLASSES = (PPD_LINEART, PPD_OT_lineart_add, PPD_OT_lineart_source_from_active,
+           PPD_OT_lineart_hand, PPD_OT_lineart_hand_extra)
 
 
 def register():

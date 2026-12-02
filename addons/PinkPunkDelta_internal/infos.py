@@ -192,6 +192,17 @@ class PINKPUNKDELTA_INTERNAL_OT_ToggleLineart(bpy.types.Operator):
         module_manager.toggle("lineart")
         return {'FINISHED'}
 
+
+class PINKPUNKDELTA_INTERNAL_OT_ToggleStylization(bpy.types.Operator):
+    """Toggle Stylization module on/off"""
+    bl_idname = "pinkpunkdelta_internal.toggle_stylization"
+    bl_label = "Stylization"
+
+    def execute(self, context):
+        from . import module_manager
+        module_manager.toggle("stylization")
+        return {'FINISHED'}
+
 def register():
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_Build)
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_Reload)
@@ -206,9 +217,11 @@ def register():
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_ToggleQol)
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_TogglePalette)
     bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_ToggleLineart)
+    bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_OT_ToggleStylization)
 
 
 def unregister():
+    bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_OT_ToggleStylization)
     bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_OT_ToggleLineart)
     bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_OT_TogglePalette)
     bpy.utils.unregister_class(PINKPUNKDELTA_INTERNAL_OT_ToggleQol)

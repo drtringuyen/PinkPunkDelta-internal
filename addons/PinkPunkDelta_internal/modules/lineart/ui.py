@@ -1,5 +1,6 @@
 import bpy
 
+from . import hand
 from . import operators as ops
 
 
@@ -55,6 +56,70 @@ class PINKPUNKDELTA_INTERNAL_PT_Lineart(bpy.types.Panel):
                 _gn_prop(col, gn, "Socket_2", "Taper")
                 _gn_prop(col, gn, "Socket_3", "Wobble")
                 _gn_prop(col, gn, "Socket_4", "Wobble Scale")
+            draw_hand(box, o, la)
+
+
+def _switch(row, o, extra, on, text, icon):
+    op = row.operator("ppd.lineart_hand_extra", text=text, icon=icon, depress=on)
+    op.object_name, op.extra = o.name, extra
+
+
+def draw_hand(layout, o, la):
+    """[Hand-Drawn] switch; when on, its sliders and the extras."""
+    on = hand.is_on(o)
+    row = layout.row(align=True)
+    op = row.operator("ppd.lineart_hand", text="Hand-Drawn", icon='GREASEPENCIL', depress=on)
+    op.object_name = o.name
+    if not on:
+        return
+    col = layout.column(align=True)
+    col.prop(la, "split_angle", text="Stroke Breaks")
+    sm, ln, nz = (hand.get(o, n) for n in (hand.SMOOTH, hand.LENGTH, hand.NOISE))
+    if sm:
+        col.prop(sm, "factor", text="Smooth")
+    if ln:
+        r = col.row(align=True)
+        _gn_prop(r, ln, "Socket_2", "Overshoot Start")
+        _gn_prop(r, ln, "Socket_3", "End")
+        r = col.row(align=True)
+        _gn_prop(r, ln, "Socket_4", "Random")
+        _gn_prop(r, ln, "Socket_5", "Seed")
+    if nz:
+        col.prop(nz, "factor", text="Line Wobble")
+        col.prop(nz, "noise_scale", text="Wobble Size")
+
+    row = layout.row(align=True)
+    boil = hand.boil(o)
+    _switch(row, o, 'BOIL', boil, "Boil", 'MOD_TIME')
+    _switch(row, o, hand.OVERLAP, hand.has_extra(o, hand.OVERLAP), "Overlap", 'MOD_INSTANCE')
+    row = layout.row(align=True)
+    _switch(row, o, hand.PRESSURE, hand.has_extra(o, hand.PRESSURE), "Pressure", 'BRUSH_DATA')
+    _switch(row, o, hand.INNER, hand.has_extra(o, hand.INNER), "Inner Lines", 'MOD_LINEART')
+
+    col = layout.column(align=True)
+    if boil and nz:
+        col.prop(nz, "step", text="Boil Every (frames)")
+    ov = hand.get(o, hand.OVERLAP)
+    if ov:
+        r = col.row(align=True)
+        _gn_prop(r, ov, "Socket_4", "Overlap")
+        _gn_prop(r, ov, "Socket_9", "Drift")
+        r = col.row(align=True)
+        _gn_prop(r, ov, "Socket_2", "Piece Length")
+        _gn_prop(r, ov, "Socket_3", "Max Pieces")
+        r = col.row(align=True)
+        _gn_prop(r, ov, "Socket_5", "Spread")
+        _gn_prop(r, ov, "Socket_6", "Bend")
+        r = col.row(align=True)
+        _gn_prop(r, ov, "Socket_7", "Fade")
+        _gn_prop(r, ov, "Socket_8", "Seed")
+    pr = hand.get(o, hand.PRESSURE)
+    if pr:
+        col.prop(pr, "factor_strength", text="Pressure Strength")
+        col.prop(pr, "factor_thickness", text="Pressure Thickness")
+    inner = hand.get(o, hand.INNER)
+    if inner:
+        col.prop(inner, "radius", text="Inner Thickness")
 
 
 def register():
