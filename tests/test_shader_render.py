@@ -183,6 +183,22 @@ def run():
     ok(red[1] < lit[1] - 20 and red[2] < lit[2] - 20, "the light's color counts")
     bpy.context.scene.ppd_qol.light_color = False
     ok(near(shot(), lit), "and goes off again")
+    sun.data.color = (1, 1, 1)
+    keep_e = sun.data.energy
+    node.inputs["Exposure"].default_value = 0.25
+    dim = shot()
+    sun.data.energy = keep_e * 2
+    ok(near(shot(), dim), "Light Power off: the sun's strength does not count")
+    bpy.context.scene.ppd_qol.light_power = True
+    ok(node.inputs["Light Power"].default_value == 1.0, "QOL sets Light Power")
+    strong = shot()
+    sun.data.energy = keep_e
+    weak = shot()
+    print("   power", weak.round(), "x2", strong.round())
+    ok(strong.sum() > weak.sum() + 20, "Light Power on: a stronger sun adds up more")
+    bpy.context.scene.ppd_qol.light_power = False
+    node.inputs["Exposure"].default_value = 1.0
+    ok(near(shot(), lit), "and goes off again")
 
     print("exposure")
     node.inputs["Exposure"].default_value = 0.5

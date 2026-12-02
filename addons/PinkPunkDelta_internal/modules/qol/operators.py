@@ -38,6 +38,7 @@ def apply(context, what=None):
         node = bands.npr_node(o)
         if what in (None, "light"):
             _set(node, "Light Color", 1.0 if q.light_color else 0.0)
+            _set(node, "Light Power", 1.0 if q.light_power else 0.0)
             _set(node, "Exposure", q.exposure)
         if what in (None, "layers"):
             for k in LAYERS:
@@ -85,6 +86,10 @@ class PPD_QOL(bpy.types.PropertyGroup):
         ('SELECTED', "Selected", "Only the selected set-up objects")], default='ALL')
     light_color: BoolProperty(name="Light Color", default=False, update=_updater("light"),
                               description="The lights' colors tint the shading")
+    light_power: BoolProperty(name="Light Power", default=False, update=_updater("light"),
+                              description="Each light counts by its Power (and Exposure): a "
+                                          "stronger light adds up more, like copies of it. "
+                                          "Off: every light counts the same")
     exposure: FloatProperty(name="Exposure", default=1.0, min=0.0, soft_max=2.0, max=16.0,
                             subtype='FACTOR',
                             update=_updater("light"),

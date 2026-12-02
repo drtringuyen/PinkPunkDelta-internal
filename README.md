@@ -83,7 +83,7 @@ The object's four textures: show one in the UV editor, load, open the folder, re
 
 How ALB and TEX were blended in Procreate (the group's mode and opacity, or those of its only layer), kept and applied in the shader. Inside a group, layers, masks, clipping masks, opacity and blend modes are merged when the PSD arrives, with every layer and group turned on: one hidden on the iPad still counts.
 
-Then, for all set-up objects or the selected ones (the active one counts): **Light Color**, **Outline** (viewport and render), **Exposure** and **True Colors** (Standard view instead of AgX, so the ramp colors show as picked), which layers show (BASE, ALB, TEX, NOR, SHD) and **Solo** for one layer flat. The details (PC checks, activity log) show only with the Infos debug switch.
+Then, for all set-up objects or the selected ones (the active one counts): **Light Color**, **Light Power** (each light counts by its own Power, so a stronger light adds up like copies of it; off, every light counts the same), **Outline** (viewport and render), **Exposure** and **True Colors** (Standard view instead of AgX, so the ramp colors show as picked), which layers show (BASE, ALB, TEX, NOR, SHD) and **Solo** for one layer flat. The details (PC checks, activity log) show only with the Infos debug switch.
 **Clean Up Files** moves to the Recycle Bin what nothing uses any more: textures of objects that are gone, `_previous` copies, sent PSDs (off by default) and LiveLink's temp files. Only files named after this .blend are touched.
 
 ## Install

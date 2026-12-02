@@ -15,6 +15,8 @@ EEVEE refuses a material that reads dozens of them. Every part has a light spect
     SHD      gray: 0.5 leaves the light as it is, darker pushes it toward Shadow, lighter
              toward High (where painted: its alpha). Applied to the light before the ramp
     EXPOSURE multiplies the light (every light counts, averaged)
+    POWER    with Light Power on, each light also counts x its Light Info Power (Blender's own
+             unit: a 100 W point ~2.5, sun strength 1 ~0.32), so a stronger light adds up more
     VIEW     Show BASE / ALB / TEX / NOR / SHD, Solo 1-5 shows one layer flat
 
 The group is rebuilt from the object's data whenever parts come or go; colors and borders
@@ -26,7 +28,7 @@ from . import identity as idn
 ATTR = "PPD_PART"
 TAG = "PPD_"
 VERSION = 2
-NEWEST = "TEX_BANDED"           # a node only the latest shader has: older ones are rebuilt
+NEWEST = "LIGHT_POWER"          # a node only the latest shader has: older ones are rebuilt
 CLAY = (0.8, 0.8, 0.8, 1.0)
 GRAY = (0.5, 0.5, 0.5, 1.0)
 ROUGHNESS = 0.35
@@ -40,6 +42,7 @@ INPUTS = (  # name, socket, default, min, max
     ("SHD", "NodeSocketColor", (1.0, 1.0, 1.0, 1.0), None, None),
     ("SHD Alpha", "NodeSocketFloat", 0.0, 0.0, 1.0),
     ("Light Color", "NodeSocketFloat", 0.0, 0.0, 1.0),
+    ("Light Power", "NodeSocketFloat", 0.0, 0.0, 1.0),
     ("Show BASE", "NodeSocketFloat", 1.0, 0.0, 1.0),
     ("Show ALB", "NodeSocketFloat", 1.0, 0.0, 1.0),
     ("Show TEX", "NodeSocketFloat", 1.0, 0.0, 1.0),
@@ -247,30 +250,43 @@ def show_bands(obj, on):
 
 
 # ------------------------------------------------------------------ building
+def _new_input(nt, name, sock, default, lo, hi):
+    s = nt.interface.new_socket(name, in_out='INPUT', socket_type=sock)
+    s.default_value = default
+    if lo is not None:
+        s.min_value, s.max_value = lo, hi
+    if name.startswith(("Show", "Light")) or name.endswith("Alpha"):
+        s.subtype = 'FACTOR'
+    return s
+
+
+def _inputs(nt):
+    return [i for i in nt.interface.items_tree if i.item_type == 'SOCKET' and i.in_out == 'INPUT']
+
+
 def _interface(nt):
     want = [(n, s) for n, s, *_ in INPUTS]
-    have = [(i.name, i.socket_type) for i in nt.interface.items_tree
-            if i.item_type == 'SOCKET' and i.in_out == 'INPUT']
+    have = [(i.name, i.socket_type) for i in _inputs(nt)]
     outs = [i.name for i in nt.interface.items_tree
             if i.item_type == 'SOCKET' and i.in_out == 'OUTPUT']
     if have == want and outs == ["Shader"]:
         return
-    if outs == ["Shader"] and have == want[:len(have)]:
-        for name, sock, default, lo, hi in INPUTS[len(have):]:
-            s = nt.interface.new_socket(name, in_out='INPUT', socket_type=sock)
-            s.default_value = default
-            if lo is not None:
-                s.min_value, s.max_value = lo, hi
+    if outs == ["Shader"] and all(h in want for h in have) and \
+            [w for w in want if w in have] == have:
+        # only inputs missing: each added in its place, so the group nodes keep the values
+        # set on the inputs they already have (clearing would put them all back to default)
+        for idx, (name, sock, default, lo, hi) in enumerate(INPUTS):
+            if (name, sock) in have:
+                continue
+            s = _new_input(nt, name, sock, default, lo, hi)
+            items = _inputs(nt)
+            if idx < len(items) - 1:
+                nt.interface.move(s, items[idx].position)
         return
     nt.interface.clear()
     nt.interface.new_socket("Shader", in_out='OUTPUT', socket_type='NodeSocketShader')
     for name, sock, default, lo, hi in INPUTS:
-        s = nt.interface.new_socket(name, in_out='INPUT', socket_type=sock)
-        s.default_value = default
-        if lo is not None:
-            s.min_value, s.max_value = lo, hi
-        if name.startswith(("Show", "Light")) or name.endswith("Alpha"):
-            s.subtype = 'FACTOR'
+        _new_input(nt, name, sock, default, lo, hi)
 
 
 class _Graph:
@@ -435,6 +451,10 @@ def _graph(obj, nt):
     count = g.value("LIGHT_COUNT", 1.0, (-800, -1350))
     average = g.math('DIVIDE', 1.0, g.math('MAXIMUM', count, 1.0, (-550, -1350)), (-350, -1350),
                      "LIGHT_WEIGHT")
+    # Light Power on: each light also counts x its own power, like that many copies of it
+    power = g.mix(gin["Light Power"], 1.0, info.outputs["Power"], (-350, -1250), "LIGHT_POWER",
+                  kind='FLOAT')
+    average = g.math('MULTIPLY', average, power, (-150, -1300))
     weight = g.math('MULTIPLY', average, gin["Exposure"], (0, -1200), "EXPOSURE")
     light = g.vmath_scale(light, weight, (450, -800))
     # the paint's ratio goes on the light: Light Accumulation clamps Diffuse Color to 1, and

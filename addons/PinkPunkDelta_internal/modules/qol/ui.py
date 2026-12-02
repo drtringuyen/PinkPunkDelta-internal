@@ -41,6 +41,7 @@ def draw_settings(layout, context):
         r.label(text="No set-up object selected: these do nothing", icon='ERROR')
     row = layout.row(align=True)
     row.prop(q, "light_color", toggle=True, icon='LIGHT')
+    row.prop(q, "light_power", toggle=True, icon='LIGHT_SUN')
     row.prop(q, "outline", toggle=True, icon='MOD_WIREFRAME')
     box = layout.box()
     col = box.column(align=True)
