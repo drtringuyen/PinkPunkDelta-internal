@@ -286,13 +286,20 @@ CLASSES = (PPD_OT_show_image, PPD_OT_open_folder, PPD_OT_reload_texture, PPD_OT_
            PPD_OT_fetch_original, PPD_OT_bake)
 
 
+def _classes():
+    """The customer's edition: the texture rows of 1.4 only, no baking."""
+    if idn.CUSTOMER:
+        return (PPD_OT_show_image, PPD_OT_open_folder, PPD_OT_reload_texture, PPD_OT_load_texture)
+    return CLASSES
+
+
 def register():
     global busy
     busy = ""
-    for c in CLASSES:
+    for c in _classes():
         bpy.utils.register_class(c)
 
 
 def unregister():
-    for c in reversed(CLASSES):
+    for c in reversed(_classes()):
         bpy.utils.unregister_class(c)

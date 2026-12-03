@@ -172,13 +172,25 @@ class PPD_OT_clean_files(bpy.types.Operator):
 CLASSES = (PPD_QOL, PPD_OT_qol_apply, PPD_OT_clean_files)
 
 
+def _classes():
+    """The customer's edition: no Clean Up Files."""
+    return CLASSES[:2] if idn.CUSTOMER else CLASSES
+
+
+def claim():
+    idn.claim(bpy.types.Scene, "ppd_qol", PPD_QOL)     # shared with the other edition
+
+
 def register():
-    for c in CLASSES:
+    for c in _classes():
         bpy.utils.register_class(c)
-    bpy.types.Scene.ppd_qol = PointerProperty(type=PPD_QOL)
+    claim()
 
 
 def unregister():
-    del bpy.types.Scene.ppd_qol
-    for c in reversed(CLASSES):
+    idn.release(bpy.types.Scene, "ppd_qol", PPD_QOL)
+    for c in reversed(_classes()):
         bpy.utils.unregister_class(c)
+    other = idn.other_edition("modules.qol.operators")
+    if other is not None:
+        other.claim()

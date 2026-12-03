@@ -519,16 +519,54 @@ def shade_colors(part):
 
 CLASSES = (PPD_Part, PPD_ObjectData, PPD_Sheet, PPD_SceneData)
 
+# ------------------------------------------------------------------ shared with the other edition
+# The production add-on (PinkPunkDelta_internal) and the customer one (PinkPunkDelta_external,
+# made by build_customer.py) may be enabled together. They read the same data (obj.ppd, ...):
+# whichever comes first defines it, the other uses it; one turned off hands it to the other.
+# The names are split so build_customer.py's renaming leaves them as they are.
+EDITIONS = ("PinkPunkDelta_" + "internal", "PinkPunkDelta_" + "external")
+
+
+def claim(owner, name, group):
+    """owner.name = PointerProperty(group), unless the other edition defined it already.
+    Nothing when group is not registered (Blender quitting turns the editions off one by one)."""
+    if getattr(group, "is_registered", False) and name not in owner.bl_rna.properties:
+        setattr(owner, name, PointerProperty(type=group))
+
+
+def release(owner, name, group):
+    """Undo claim: only when it is this edition's definition."""
+    p = owner.bl_rna.properties.get(name)
+    if p is not None and p.fixed_type.identifier == group.bl_rna.identifier:
+        delattr(owner, name)
+
+
+def other_edition(module):
+    """The other edition's `module` (e.g. 'identity') when it is enabled, else None."""
+    import sys
+    me = __package__.split(".")[0]
+    for pkg in EDITIONS:
+        if pkg != me and pkg in bpy.context.preferences.addons:
+            return sys.modules.get(f"{pkg}.{module}")
+    return None
+
+
+def claim_all():
+    claim(bpy.types.Object, "ppd", PPD_ObjectData)
+    claim(bpy.types.Scene, "ppd", PPD_SceneData)
+
 
 def register():
     for c in CLASSES:
         bpy.utils.register_class(c)
-    bpy.types.Object.ppd = PointerProperty(type=PPD_ObjectData)
-    bpy.types.Scene.ppd = PointerProperty(type=PPD_SceneData)
+    claim_all()
 
 
 def unregister():
-    del bpy.types.Scene.ppd
-    del bpy.types.Object.ppd
+    release(bpy.types.Scene, "ppd", PPD_SceneData)
+    release(bpy.types.Object, "ppd", PPD_ObjectData)
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)
+    other = other_edition("identity")
+    if other is not None:
+        other.claim_all()

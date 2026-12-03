@@ -255,11 +255,18 @@ def draw_style_view(layout, context, obj, edit):
     draw_parts_list(layout, obj, edit, popup=False)
 
 
+def claim():
+    idn.claim(bpy.types.Scene, "ppd_ramp_view", PPD_RampView)
+
+
 def register():
     bpy.utils.register_class(PPD_RampView)
-    bpy.types.Scene.ppd_ramp_view = PointerProperty(type=PPD_RampView)
+    claim()     # shared with the other edition (identity.claim)
 
 
 def unregister():
-    del bpy.types.Scene.ppd_ramp_view
+    idn.release(bpy.types.Scene, "ppd_ramp_view", PPD_RampView)
     bpy.utils.unregister_class(PPD_RampView)
+    other = idn.other_edition("modules.parts.views")
+    if other is not None:
+        other.claim()

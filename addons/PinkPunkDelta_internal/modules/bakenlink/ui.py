@@ -199,11 +199,16 @@ class PINKPUNKDELTA_INTERNAL_PT_Textures(_Step):
 CLASSES = (PINKPUNKDELTA_INTERNAL_PT_Bakenlink, PINKPUNKDELTA_INTERNAL_PT_Textures)
 
 
+def _classes():
+    """The customer's edition: 1.4 Textures only (no 1.3 Bake & Send)."""
+    return (PINKPUNKDELTA_INTERNAL_PT_Textures,) if idn.CUSTOMER else CLASSES
+
+
 def register():
-    for c in CLASSES:
+    for c in _classes():
         bpy.utils.register_class(c)
 
 
 def unregister():
-    for c in reversed(CLASSES):
+    for c in reversed(_classes()):
         bpy.utils.unregister_class(c)

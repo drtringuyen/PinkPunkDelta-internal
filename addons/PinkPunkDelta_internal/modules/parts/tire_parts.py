@@ -7,6 +7,7 @@ import numpy as np
 from bpy.props import BoolProperty, StringProperty
 
 from ... import bands
+from ... import identity as idn
 from . import operators as ops
 
 TAGS = (("ppd_tire_lug_top", "top", "Lug Top"),
@@ -139,9 +140,11 @@ def _menu(self, context):
 
 def register():
     bpy.utils.register_class(PPD_OT_part_from_tire)
-    bpy.types.VIEW3D_MT_edit_mesh_faces.append(_menu)
+    if not idn.CUSTOMER:        # a face tool: not in the customer's edition
+        bpy.types.VIEW3D_MT_edit_mesh_faces.append(_menu)
 
 
 def unregister():
-    bpy.types.VIEW3D_MT_edit_mesh_faces.remove(_menu)
+    if not idn.CUSTOMER:
+        bpy.types.VIEW3D_MT_edit_mesh_faces.remove(_menu)
     bpy.utils.unregister_class(PPD_OT_part_from_tire)

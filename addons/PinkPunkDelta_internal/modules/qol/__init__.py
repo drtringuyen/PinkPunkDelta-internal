@@ -1,15 +1,18 @@
+from ... import identity as idn
 from . import edges, operators, tire, ui
 
 
 def register():
     operators.register()
-    tire.register()
-    edges.register()
+    if not idn.CUSTOMER:        # edit-mode tools: not in the customer's edition
+        tire.register()
+        edges.register()
     ui.register()
 
 
 def unregister():
     ui.unregister()
-    edges.unregister()
-    tire.unregister()
+    if not idn.CUSTOMER:
+        edges.unregister()
+        tire.unregister()
     operators.unregister()

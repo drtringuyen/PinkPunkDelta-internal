@@ -61,8 +61,9 @@ def draw_settings(layout, context):
     for k in ("base", "alb", "tex", "nor", "shd"):
         row.prop(q, "show_" + k, toggle=True)
     col.row(align=True).prop(q, "solo", expand=True)
-    layout.separator()
-    layout.operator("ppd.clean_files", icon='TRASH')
+    if not idn.CUSTOMER:        # the production's files only
+        layout.separator()
+        layout.operator("ppd.clean_files", icon='TRASH')
 
 
 def register():
