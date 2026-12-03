@@ -28,11 +28,13 @@ import time
 from array import array
 
 import bpy
+from mathutils import Matrix
 
 from ... import identity as idn
 from ... import links, material
 from . import project
 
+LAYOUT = "ppd_layout"           # scene ID property of a working file: see layout()
 OLD_COLLECTION = "old version"
 RIG_COLLECTION = "Rig (master)"
 HIGH_COLLECTION = "High"
@@ -40,6 +42,22 @@ PIECES_COLLECTION = "Pieces"
 WORKER = os.path.join(os.path.dirname(__file__), "new_work_worker.py")
 _ID_KINDS = ("objects", "meshes", "materials", "images", "node_groups", "textures", "actions",
              "libraries")
+
+
+def layout():
+    """Where this working file's space sits in the master (a 4x4 matrix, identity when unset).
+    A working file keeps its pieces where its high-poly is - baking is world space - while the
+    master may place them elsewhere; meshes cross between them through this matrix, and the
+    linked rig is put at its inverse so its bones meet the pieces here."""
+    v = bpy.data.scenes[0].get(LAYOUT) if bpy.data.scenes else None
+    if v is None or len(v) != 16:
+        return Matrix.Identity(4)
+    v = list(v)
+    return Matrix((v[0:4], v[4:8], v[8:12], v[12:16]))
+
+
+def set_layout(m):
+    bpy.data.scenes[0][LAYOUT] = [float(x) for row in m for x in row]
 
 
 def _snapshot():
@@ -220,8 +238,28 @@ def rig_name(o):
     return ref.name if ref is not None else r.name
 
 
+def place_armature(o):
+    """o's Armature modifier first - but after leading Mirror modifiers: a half-modelled mesh
+    gets its other half (and that half's .R weights) before the rig deforms it."""
+    mods = list(o.modifiers)
+    md = next((m for m in mods if m.type == 'ARMATURE'), None)
+    if md is None:
+        return
+    want = 0
+    for m in mods:
+        if m == md:
+            continue
+        if m.type != 'MIRROR':
+            break
+        want += 1
+    i = mods.index(md)
+    if i != want:
+        o.modifiers.move(i, want)
+
+
 def bind(o, rig):
-    """o deformed by rig: parented (staying where it is) and its Armature modifier first."""
+    """o deformed by rig: parented (staying where it is), its Armature modifier first (after
+    any leading Mirror)."""
     mw = o.matrix_world.copy()
     if o.parent != rig:
         o.parent = rig
@@ -232,9 +270,7 @@ def bind(o, rig):
     if md is None:
         md = o.modifiers.new("Armature", 'ARMATURE')
     md.object = rig
-    i = list(o.modifiers).index(md)
-    if i:
-        o.modifiers.move(i, 0)
+    place_armature(o)
 
 
 def _same(a, b):
@@ -408,9 +444,11 @@ def send_back():
         raise RuntimeError("No pieces here: set up objects first")
     blend, js = project.back_paths(rel)
     copies, info = [], []
+    lay = layout()
     with rest_pose():
         for o in pieces:
             c = _piece_copy(o)
+            c.matrix_world = lay @ o.matrix_world       # copies travel in the master's space
             c.ppd.work_file = rel
             copies.append(c)
             info.append({"key": o.ppd.key, "name": o.name, "sheet": o.ppd.sheet,
@@ -475,7 +513,8 @@ def _replace(m, c, report, info, weights='WORK'):
     old_mats = {s.material for s in m.material_slots if s.material}
     old_tree = m.ppd.bands
     new = c.data
-    new.transform(m.matrix_world.inverted() @ c.matrix_world)
+    # c was just loaded: its matrix_world is not evaluated yet (identity), its basis is right
+    new.transform(m.matrix_world.inverted() @ c.matrix_basis)
     theirs = bool(c.vertex_groups)
     clash = weight_conflict(m, info)
     if m.vertex_groups and (not theirs or (clash and weights == 'MASTER')):
@@ -499,6 +538,7 @@ def _replace(m, c, report, info, weights='WORK'):
     for md in c.modifiers:
         if md.type != 'ARMATURE':
             _copy_modifier(md, m)
+    place_armature(m)
     for i, s in enumerate(c.material_slots):
         if i < len(m.material_slots) and m.material_slots[i].link == 'OBJECT':
             m.material_slots[i].material = s.material
@@ -775,6 +815,12 @@ def receive_from_master():
                     highs[p["key"]] = link_high(h["lib"], h["name"])
                 except RuntimeError as e:
                     lines.append(f"{p['name']}: {e}")
+    to_here = layout().inverted()           # the master's space -> this file's
+    for rig in rigs.values():
+        ref = rig.override_library.reference if rig is not None else None
+        if ref is not None:
+            rig.matrix_basis = to_here @ ref.matrix_basis
+    bpy.context.view_layer.update()
     before = _snapshot()
     with bpy.data.libraries.load(blend, link=False) as (src, dst):
         dst.objects = [p["copy"] for p in pieces if p["copy"] in src.objects]
@@ -784,6 +830,8 @@ def receive_from_master():
         for c in [c for c in dst.objects if c is not None]:
             info = infos.get(c.ppd.key, {})
             w = by_key.get(c.ppd.key)
+            # c was just loaded: its matrix_world is not evaluated yet, its basis is right
+            c.matrix_basis = to_here @ c.matrix_basis
             if w is None:               # new: a placeholder of the master
                 _collection(PIECES_COLLECTION).objects.link(c)
                 c.name = info.get("name", c.name)
@@ -807,7 +855,7 @@ def receive_from_master():
                 keep.modifiers.clear()
                 old_coll.objects.link(keep)
                 new = c.data
-                new.transform(w.matrix_world.inverted() @ c.matrix_world)
+                new.transform(w.matrix_world.inverted() @ c.matrix_basis)
                 new.materials.clear()
                 for mat in old.materials:
                     new.materials.append(mat)
