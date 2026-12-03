@@ -187,6 +187,7 @@ class PINKPUNKDELTA_INTERNAL_PT_AdvanceSetup(bpy.types.Panel):
             r.enabled = bool(dest)
             r.operator("ppd.adv_export", text="Export 8K").size = '0'
             r.operator("ppd.adv_export", text="Export 4K").size = '4096'
+            r.prop(idn.scene_data(), "export_pack", text="", icon='PACKAGE')
         layout.operator("ppd.adv_check", icon='CHECKMARK')
 
 

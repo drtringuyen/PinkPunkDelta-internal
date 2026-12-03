@@ -165,6 +165,10 @@ class PPD_SceneData(bpy.types.PropertyGroup):
                                       unit='LENGTH', default=(0.0, 0.0))
     sheets: CollectionProperty(type=PPD_Sheet)     # Advance Setup: the project's sheets
     active_sheet: IntProperty()
+    export_pack: BoolProperty(
+        name="Pack Textures", default=True,
+        description="Export: the textures go inside the .blend (one file to ship). Off: they "
+                    "go into a Textures folder beside it")
     unpack_all_layers: BoolProperty(
         name="All Layers On", default=True,
         description="Unpack: every layer counts, hidden or not (a layer someone forgot to turn "

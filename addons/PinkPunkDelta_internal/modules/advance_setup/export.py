@@ -20,9 +20,10 @@ def destination():
     return idn.project_abs(rel) if rel else ""
 
 
-def export(dest, size=0):
+def export(dest, size=0, pack=False):
     """Pack the master (as saved now, with its unsaved changes) into dest. Returns
-    (the .blend, the log lines). size: 0 keeps the textures as they are, else e.g. 4096."""
+    (the .blend, the log lines). size: 0 keeps the textures as they are, else e.g. 4096.
+    pack: the textures go inside the .blend (else into dest/Textures)."""
     if project.role() != 'MASTER':
         raise RuntimeError("Export is for the master")
     if not dest:
@@ -34,7 +35,7 @@ def export(dest, size=0):
     bpy.ops.wm.save_as_mainfile(filepath=copy, copy=True, relative_remap=True)
     asset = project.asset_name()
     cmd = [bpy.app.binary_path, "-b", "--factory-startup", copy, "--python", WORKER,
-           "--", dest, asset, str(int(size))]
+           "--", dest, asset, str(int(size)), "1" if pack else "0"]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
     blend = os.path.join(dest, f"{asset}.blend")
     if "PPD_EXPORT_OK" not in r.stdout:

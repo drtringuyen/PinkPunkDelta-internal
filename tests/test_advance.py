@@ -233,6 +233,24 @@ def run():
        "relative, found: " + ", ".join(i.filepath for i in imgs))
     ok(tuple(next(i for i in imgs if "ALB" in i.name).size) == (256, 256), "scaled")
     ok(not idn.in_project(), "the delivery is no project")
+
+    print("export, packed")
+    open_(MASTER)
+    blend, lines = export.export(export.destination(), 256, pack=True)
+    dl = os.path.join(tmp, "Delivery")
+    ok(not os.path.isdir(os.path.join(dl, "Textures")), "no Textures folder beside it")
+    ok(any(n.startswith("Textures_") for n in os.listdir(os.path.join(dl, "_previous"))),
+       "the earlier Textures went to _previous")
+    ok(not os.path.isfile(blend + "1"), "no .blend1")
+    open_(blend)
+    imgs = [i for i in bpy.data.images if i.source == 'FILE']
+    ok(imgs and all(i.packed_file is not None for i in imgs), "every texture packed")
+    ok(all(i.filepath.replace("\\", "/").startswith("//Textures/") for i in imgs),
+       "unpacks to //Textures: " + ", ".join(i.filepath for i in imgs))
+    alb = next(i for i in imgs if "ALB" in i.name)
+    ok(alb.name == "Asset_Body_ALB.png" and tuple(alb.size) == (256, 256),
+       f"clean name, scaled, readable: {alb.name} {tuple(alb.size)}")
+    ok(not idn.in_project(), "the delivery is no project")
     print("ALL OK")
 
 

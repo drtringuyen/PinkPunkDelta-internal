@@ -629,7 +629,7 @@ class PPD_OT_adv_externalize(bpy.types.Operator):
 
 # ------------------------------------------------------------------ export, checks
 class PPD_OT_adv_export(bpy.types.Operator):
-    """Pack the master for the customer: a copy of it with every texture in Textures/ (clean names, relative paths) in the export folder. The master is not changed"""
+    """Pack the master for the customer: a copy of it in the export folder, every texture with a clean name, packed into the .blend or in Textures/ beside it (relative paths). The master is not changed"""
     bl_idname = "ppd.adv_export"
     bl_label = "Export"
 
@@ -645,14 +645,17 @@ class PPD_OT_adv_export(bpy.types.Operator):
         if context.window is not None:
             context.window.cursor_set('WAIT')
         try:
-            blend, lines = export.export(export.destination(), int(self.size))
+            pack = idn.scene_data().export_pack
+            blend, lines = export.export(export.destination(), int(self.size), pack)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
         missing = [ln for ln in lines if ln.startswith("MISSING")]
         for ln in missing:
             self.report({'WARNING'}, ln)
-        self.report({'INFO'}, f"Exported {blend} ({len(lines) - len(missing)} textures)")
+        size = os.path.getsize(blend) / 1e6 if os.path.isfile(blend) else 0
+        self.report({'INFO'}, f"Exported {blend} ({len(lines) - len(missing)} textures"
+                              f"{', packed' if pack else ''}, {size:.0f} MB)")
         return {'FINISHED'}
 
 
