@@ -922,7 +922,7 @@ class PPD_OT_uv_tube(bpy.types.Operator):
     """Turn the selected edges into a helper tube over the mesh: move and shape it with the view
     free, set its values in the PPD sidebar, Enter puts it into the mesh, Esc cancels"""
     bl_idname = "ppd.uv_tube"
-    bl_label = "uvTube"
+    bl_label = "Edges to Tube (uvTube)"
     bl_options = {'REGISTER'}
 
     @classmethod
@@ -949,6 +949,18 @@ class PPD_OT_uv_tube(bpy.types.Operator):
         _status(context)
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        """Called without invoke (a script, a menu run as EXEC): the tube opens, Confirm / Cancel
+        in the uvTube panel instead of Enter / Esc."""
+        try:
+            start(context, context.edit_object)
+        except ValueError as e:
+            self.report({'WARNING'}, str(e))
+            return {'CANCELLED'}
+        bpy.ops.ed.undo_push(message="uvTube start")
+        self.report({'INFO'}, "uvTube open: Confirm or Cancel in the PPD sidebar")
+        return {'FINISHED'}
 
     def _end(self, context):
         context.workspace.status_text_set(None)
@@ -1104,19 +1116,26 @@ _CLASSES = (PPD_OT_uv_tube, PPD_OT_uv_tube_finish, PPD_OT_uv_tube_bezier,
 
 
 def _menu(self, context):
-    self.layout.operator(PPD_OT_uv_tube.bl_idname, text="uvTube (Edges to Tube)", icon='MOD_SKIN')
+    layout = self.layout
+    layout.operator_context = 'INVOKE_REGION_WIN'       # the modal: Enter / Esc over the view
+    layout.operator(PPD_OT_uv_tube.bl_idname, icon='MOD_SKIN')
+
+
+MENUS = ("VIEW3D_MT_edit_mesh_context_menu", "VIEW3D_MT_edit_mesh_edges")    # right-click, Edge (Ctrl+E)
 
 
 def register():
     for c in _CLASSES:
         bpy.utils.register_class(c)
-    bpy.types.VIEW3D_MT_edit_mesh_context_menu.append(_menu)
+    for m in MENUS:
+        getattr(bpy.types, m).append(_menu)
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
     _handlers["draw"] = bpy.types.SpaceView3D.draw_handler_add(_draw_preview, (), 'WINDOW', 'POST_VIEW')
 
 
 def unregister():
-    bpy.types.VIEW3D_MT_edit_mesh_context_menu.remove(_menu)
+    for m in MENUS:
+        getattr(bpy.types, m).remove(_menu)
     bpy.types.SpaceView3D.draw_handler_remove(_handlers["draw"], 'WINDOW')
     bpy.app.handlers.depsgraph_update_post.remove(_on_depsgraph)
     for c in reversed(_CLASSES):
