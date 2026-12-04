@@ -72,8 +72,9 @@ CLASSES = (PPD_OT_blend_reset, PINKPUNKDELTA_INTERNAL_PT_Unpacking)
 
 
 def register():
+    from ... import sidebar_tab        # in the tab the user named
     for c in CLASSES:
-        bpy.utils.register_class(c)
+        sidebar_tab.register_panel(c)
 
 
 def unregister():

@@ -66,7 +66,8 @@ class PINKPUNKDELTA_INTERNAL_PT_Setup(bpy.types.Panel):
 
 
 def register():
-    bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_PT_Setup)
+    from ... import sidebar_tab        # in the tab the user named
+    sidebar_tab.register_panel(PINKPUNKDELTA_INTERNAL_PT_Setup)
 
 
 def unregister():

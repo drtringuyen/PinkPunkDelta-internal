@@ -11,6 +11,8 @@ bl_info = {
     "tracker_url": "",
 }
 
+SIDEBAR_TAB = "PPD"         # the sidebar tab before any rename (sidebar_tab.py)
+
 
 def register():
     from . import properties, infos, panels, identity, links, saving, module_manager
@@ -21,10 +23,14 @@ def register():
     infos.register()
     panels.register()
     module_manager.load_all()
+    from . import sidebar_tab
+    sidebar_tab.register()          # Tab name field, up / down, the saved tab order
 
 
 def unregister():
     from . import properties, infos, panels, identity, links, saving, module_manager
+    from . import sidebar_tab
+    sidebar_tab.unregister()
     module_manager.unload_all()
     panels.unregister()
     infos.unregister()

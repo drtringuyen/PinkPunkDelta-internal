@@ -67,7 +67,8 @@ def draw_settings(layout, context):
 
 
 def register():
-    bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_PT_Qol)
+    from ... import sidebar_tab        # in the tab the user named
+    sidebar_tab.register_panel(PINKPUNKDELTA_INTERNAL_PT_Qol)
 
 
 def unregister():

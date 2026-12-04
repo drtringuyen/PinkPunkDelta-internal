@@ -34,6 +34,7 @@ RENAMES = (     # (pattern, replacement), applied in order to every .py
     (r"bpy\.ops\.ppd\.", "bpy.ops.ppdx."),
     (r"\bPPD_(Part|ObjectData|Sheet|SceneData|RampView|QOL)\b", r"PPDX_\1"),   # property types
     (r"""bl_category = "PPD\"""", f'bl_category = "{TAB}"'),
+    (r"""SIDEBAR_TAB = "PPD\"""", f'SIDEBAR_TAB = "{TAB}"'),          # sidebar_tab's default
     (r'"location": "3D View > Sidebar > PPD"', f'"location": "3D View > Sidebar > {TAB}"'),
     (r'"description": "[^"]*"',
      '"description": "Pink Punk Delta: recolor the parts\' ramps of a delivered .blend"'),

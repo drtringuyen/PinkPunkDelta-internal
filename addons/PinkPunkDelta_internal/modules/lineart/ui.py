@@ -123,7 +123,8 @@ def draw_hand(layout, o, la):
 
 
 def register():
-    bpy.utils.register_class(PINKPUNKDELTA_INTERNAL_PT_Lineart)
+    from ... import sidebar_tab        # in the tab the user named
+    sidebar_tab.register_panel(PINKPUNKDELTA_INTERNAL_PT_Lineart)
 
 
 def unregister():

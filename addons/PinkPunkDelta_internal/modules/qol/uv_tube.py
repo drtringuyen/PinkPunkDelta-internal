@@ -1125,8 +1125,9 @@ MENUS = ("VIEW3D_MT_edit_mesh_context_menu", "VIEW3D_MT_edit_mesh_edges")    # r
 
 
 def register():
+    from ... import sidebar_tab        # in the tab the user named
     for c in _CLASSES:
-        bpy.utils.register_class(c)
+        sidebar_tab.register_panel(c)
     for m in MENUS:
         getattr(bpy.types, m).append(_menu)
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
