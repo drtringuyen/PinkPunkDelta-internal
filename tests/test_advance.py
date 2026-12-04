@@ -24,8 +24,10 @@ from PinkPunkDelta_internal import identity as idn, links          # noqa: E402
 from PinkPunkDelta_internal.modules.advance_setup import (export, operators, project,  # noqa
                                                           transfer)
 from PinkPunkDelta_internal.modules.bakenlink import bake           # noqa: E402
-from PinkPunkDelta_internal.modules.livelink import core, prepare, psd_edit, watch  # noqa
-from PinkPunkDelta_internal.modules.unpacking import compose        # noqa: E402
+from PinkPunkDelta_internal import psdsheet as prepare           # noqa: E402
+from PinkPunkDelta_internal.modules.livelink import core          # noqa: E402
+from PinkPunkDelta_internal.pipeline import STACK                 # noqa: E402
+from PinkPunkDelta_internal.pipekit.devicelink import watch       # noqa: E402
 
 idn.SIZE = 512          # small bakes: the logic is the same
 tmp = tempfile.mkdtemp(prefix="ppd_adv_")
@@ -188,30 +190,30 @@ def run():
     ok(os.path.isfile(os.path.join(P, "_previous", "Body.psd")), "the PSD before in _previous")
     with open(psd_path, "rb") as f:
         data = f.read()
-    raw = psd_edit.Raw(data)
+    raw = STACK.raw(data)
     for k in ("ALB", "SHD"):
         e, h = raw.group(k)
         top = raw.layers[h - 1]
         ok(top.name.startswith("Blender"), f"{k}: '{top.name}' on top of its group")
         now = prepare.pixels_of(idn.sheet_tex_path(sh, k), idn.colorspace(k), raw.W)
-        flat = psd_edit.flat(data, k)
+        flat = STACK.flat(data, k)
         ok(int(np.abs(now.astype(int) - flat.astype(int)).max()) <= project.PACK_TOLERANCE,
            f"{k}: the PSD looks like Blender's texture")
     e, h = raw.group("SHD")
     ok(raw.layers[h].blend == "over", "SHD's Overlay moved to its group")
-    found = compose.extract(data, ["SHD"], lambda ext: os.path.join(tmp, "x" + ext))[0]
+    found = STACK.extract(data, kinds=["SHD"], stage=lambda ext: os.path.join(tmp, "x" + ext))[0]
     ok(found["SHD"]["mode"] == "over", "Blender still gets SHD as Overlay")
     ok(not project.pack_state(sh, fresh=True)["stale"], "packed")
     ok(project.pack(sh)[-1].startswith("Up to date"), "again: nothing to pack")
 
     print("send: the packed PSD, for the iPad")
-    small = psd_edit.for_ipad(data, 256, drop=["NOR"])
-    sraw = psd_edit.Raw(small)
+    small = STACK.for_device(data, 256, drop=["NOR"])
+    sraw = STACK.raw(small)
     ok((sraw.W, sraw.H) == (256, 256) and sraw.group("NOR") is None, "half size, no NOR")
     ok(sraw.group("ALB") is not None and
        raw.layers[raw.group("ALB")[1] - 1].name == sraw.layers[sraw.group("ALB")[1] - 1].name,
        "the layers came along")
-    ok(psd_edit.flat(small, "ALB").shape == (256, 256, 4), "readable")
+    ok(STACK.flat(small, "ALB").shape == (256, 256, 4), "readable")
 
     print("auto receive off: a PSD from Procreate waits")
     calls = []
@@ -240,7 +242,7 @@ def run():
     ok(any(n.startswith("Base:") for n in notes) and any("NOR: kept" in n for n in notes),
        "; ".join(notes))
     with open(psd_path, "rb") as f:
-        packed = psd_edit.Raw(f.read())
+        packed = STACK.raw(f.read())
     ok(packed.W == idn.SIZE and packed.group("NOR") is not None, "back at full size, NOR kept")
     ok(project.read_sheet(sh)["unpacked"] < os.path.getmtime(psd_path),
        "not in Blender yet: Unpack PSD lights up")

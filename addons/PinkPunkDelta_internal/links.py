@@ -276,8 +276,8 @@ def upgrade():
 # ------------------------------------------------------------------ fork
 def _outbox():
     try:
-        from .modules.livelink import core
-        return core.outbox()
+        from .pipeline import outbox
+        return outbox()
     except Exception:
         return ""
 

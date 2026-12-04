@@ -1,6 +1,8 @@
-"""The Wi-Fi server the iPad talks to. Runs in threads and never touches bpy: what needs Blender
-is queued as a job for the main thread (core.tick). Based on Procreate Live Link 1.0.0 (GPL-3.0),
-with a token in every address: only who scanned the QR code gets in."""
+"""The Wi-Fi server a device (an iPad) talks to. Runs in threads and never touches bpy: what
+needs Blender is queued as a job for the main thread (texsheet.link.Hub.tick). Based on Procreate
+Live Link 1.0.0 (GPL-3.0), with a token in every address: only who scanned the QR code gets in.
+
+The page (web_dir/index.html) reads /state, downloads /psd/<name> and uploads to /upload."""
 import hmac
 import json
 import os
@@ -8,16 +10,11 @@ import queue
 import re
 import shutil
 import socket
-import struct
 import tempfile
 import threading
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-from ..unpacking import compose
-
-KINDS = ("ALB", "NOR", "TEX", "SHD")
 
 MAX_UPLOAD = 2 * 1024 ** 3
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".psd", ".bmp", ".tga", ".webp"}
@@ -35,14 +32,19 @@ class Job:
 
 
 class LinkServer:
-    def __init__(self, port, web_dir, token):
+    """unpack(stem, data, stage) -> (item, '') or (None, warning): a PSD upload as the job's
+    payload (texsheet.Stack.unpack). name / hint: what the page and a refused device see."""
+
+    def __init__(self, port, web_dir, token, unpack, name="LiveLink",
+                 hint="Scan the QR code in Blender again", prefix="pipekit_link_"):
         self.port, self.web_dir, self.token = port, web_dir, token
+        self.unpack, self.name, self.hint = unpack, name, hint
         self.jobs = queue.Queue()
         self.state = {"blend": "", "objects": [], "log": []}
         self.psd_files = {}             # full name -> path
         self.names = {}                 # every name an object answers to -> its full name
         self.keys = {}                  # every object's key -> its full name
-        self.staging = tempfile.mkdtemp(prefix="ppd_livelink_")
+        self.staging = tempfile.mkdtemp(prefix=prefix)
         self.httpd = None
         self.requests = []              # the last uploads, for debugging (no key in it)
 
@@ -87,8 +89,8 @@ class LinkServer:
 
     def receive(self, stem, ext, data, watched=False):
         """One received file, unpacked in this thread so Blender does not freeze on it. With
-        Auto Receive off, an uploaded PSD waits in the PPD_Procreate folder for the Receive
-        button instead (watched: it comes from that folder already)."""
+        Auto Receive off, an uploaded PSD waits in the watched folder for the Receive button
+        instead (watched: it comes from that folder already)."""
         folder = self.hold() if ext == ".psd" and self.hold and not watched else ""
         if folder:
             dest = os.path.join(folder, os.path.basename(stem) + ".psd")
@@ -97,7 +99,7 @@ class LinkServer:
             os.replace(dest + ".part", dest)
             return "⏳ Saved on the PC: receive it in Blender (Auto Receive is off)"
         if ext == ".psd":
-            item, problem = unpack_psd(stem, data, self.stage)
+            item, problem = self.unpack(stem, data, self.stage)
             if problem:
                 return problem
         else:
@@ -109,43 +111,9 @@ class LinkServer:
         return self.submit(item)
 
 
-def unpack_psd(stem, data, stage, visible_only=False):
-    """A PSD's ALB / NOR / TEX / SHD groups as image files (stage(ext) gives each a path).
-    Returns (item, '') or (None, the warning). Also used by the Receive button.
-    visible_only: hidden layers are left out (default: every layer counts, see compose)."""
-    item = {"stem": stem, "psd": True, "files": {}, "note": "", "blend": {}}
-    found, unused, _size = compose.extract(data, KINDS, stage, visible_only=visible_only)
-    item["key"] = uv_key(data)
-    for kind, f in found.items():
-        if not f["path"]:
-            item["note"] += f" {kind} is empty, its file was kept."
-            continue
-        item["files"][kind] = f["path"]
-        if kind in ("ALB", "TEX"):
-            item["blend"][kind] = (f["blend"], f["opacity"],
-                                   compose.MODE_LABEL.get(f["mode"], f["mode"]))
-    if unused:
-        item["note"] += " Not used: " + ", ".join(unused[:4]) +             " (put it in the ALB, TEX, SHD or NOR group)."
-    if not found:
-        return None, f"⚠ {stem}: no group named ALB, TEX, SHD or NOR"
-    if not item["files"]:
-        return None, f"⚠ {stem}:{item['note']}"
-    return item, ""
-
-
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False     # a second Blender must not steal the port
-
-
-def uv_key(data):
-    """The object key in a PSD's layer names (the UV layout's), '' when none."""
-    from ... import identity as idn
-    try:
-        names = compose.layer_names(data)
-    except (ValueError, struct.error):
-        return ""
-    return next((k for k in (idn.key_in(n, layer=True) for n in names) if k), "")
 
 
 def split_name(filename):
@@ -206,7 +174,7 @@ def parse_upload(ctype, body, query):
 
 class _Handler(BaseHTTPRequestHandler):
     link = None
-    server_version = "PPDLiveLink"
+    server_version = "pipekit-link"
     timeout = 120
 
     def log_message(self, fmt, *args):
@@ -229,7 +197,7 @@ class _Handler(BaseHTTPRequestHandler):
         if hmac.compare_digest(self.query.get("t", "").encode(), self.link.token.encode()):
             return True
         self.close_connection = True
-        self._send(403, "Scan the QR code in Blender (PPD > 03.LiveLink) again")
+        self._send(403, self.link.hint)
         return False
 
     def do_GET(self):
@@ -248,7 +216,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _psd(self, name):
         path = self.link.psd_files.get(name, "")
         if not os.path.isfile(path):
-            self._send(404, "Press Send to iPad in Blender first")
+            self._send(404, "Press Send in Blender first")
             return
         with open(path, "rb") as f:
             self.send_response(200)

@@ -10,8 +10,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "addons"))
-from PinkPunkDelta_internal.modules.livelink import psd          # noqa: E402
-from PinkPunkDelta_internal.modules.unpacking import compose     # noqa: E402
+from PinkPunkDelta_internal.pipeline import STACK                # noqa: E402
+from PinkPunkDelta_internal.pipekit.psd import read as compose   # noqa: E402
+from PinkPunkDelta_internal.pipekit.psd import write as psd      # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="ppd_unpack_")
 N = 64
@@ -114,7 +115,7 @@ def run():
     ])
     names = compose.layer_names(data)
     ok("UV layout k3f9a2c" in names and "Paint" in names, f"names {names}")
-    found, unused, size = compose.extract(data, ("ALB", "NOR", "TEX", "SHD"), stage)
+    found, unused, size = STACK.extract(data, kinds=("ALB", "NOR", "TEX", "SHD"), stage=stage)
     ok(size == (N, N) and unused == ["Sketch"], f"unused {unused}")
     shd = load(found["SHD"]["path"])
     ok(near(shd[5, 5], (128, 128, 128, 255)), f"Multiply on nothing is the layer {shd[5, 5]}")
@@ -143,7 +144,7 @@ def run():
             {"name": "Base", "px": left}]},
         {"name": "SHD", "children": [{"name": "Masked", "px": blue, "mask": mask}]},
     ])
-    found, _u, _s = compose.extract(data, ("TEX", "SHD", "ALB"), stage)
+    found, _u, _s = STACK.extract(data, kinds=("TEX", "SHD", "ALB"), stage=stage)
     ok("ALB" not in found, "a missing group is left out")
     tex = load(found["TEX"]["path"])
     ok(near(tex[5, 5], (255, 0, 0, 255)) and tex[5, N - 5][3] == 0,
@@ -155,13 +156,13 @@ def run():
     data = write([{"name": "TEX", "children": [
         {"name": "Mul", "px": gray, "blend": "mul "},
         {"name": "Red", "px": red}]}])
-    found, _u, _s = compose.extract(data, ("TEX",), stage)
+    found, _u, _s = STACK.extract(data, kinds=("TEX",), stage=stage)
     tex = load(found["TEX"]["path"])
     ok(near(tex[5, 5], (128, 0, 0, 255)), f"Multiply over the layer below {tex[5, 5]}")
 
     print("empty")
     data = write([{"name": "SHD", "children": [{"name": "SHD", "px": None}]}])
-    found, _u, _s = compose.extract(data, ("SHD",), stage)
+    found, _u, _s = STACK.extract(data, kinds=("SHD",), stage=stage)
     ok(found["SHD"]["path"] == "", "an empty group gives no file")
 
 

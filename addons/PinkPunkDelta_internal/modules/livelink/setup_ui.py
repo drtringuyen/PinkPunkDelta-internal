@@ -5,7 +5,8 @@ import os
 import bpy
 from bpy.props import EnumProperty, StringProperty
 
-from . import core, pc
+from ...pipekit.devicelink import pc
+from . import core
 
 
 class PPD_OT_pc_check(bpy.types.Operator):

@@ -257,19 +257,17 @@ class PPD_OT_bake(bpy.types.Operator):
         self._redraw(context)
 
     def _send(self, names):
-        try:
-            from ..livelink import core
-        except ImportError:
+        from ...pipekit.core import hooks
+        if not hooks.has("livelink.send"):
             return
         for n in sorted(names):
             o = bpy.data.objects.get(n)
             try:
-                path = core.send(o)
+                path = hooks.call("livelink.send", o)
                 self.report({'INFO'}, f"Sent {os.path.basename(path)}")
             except (OSError, RuntimeError, MemoryError) as e:
                 self.report({'ERROR'}, f"{n}: not sent: {e or 'out of memory'}")
-        if core.server is not None:
-            core.publish()
+        hooks.call("livelink.publish", default=None)
 
     def execute(self, context):         # from a script: blocking
         self._fetch(self.object_name)

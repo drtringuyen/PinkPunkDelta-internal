@@ -1,7 +1,7 @@
-"""A PSD from Procreate, unpacked into one image per texture. Pure numpy, no bpy: runs in the
-LiveLink server's threads.
+"""A PSD from Procreate, Photoshop or Affinity, unpacked into one image per texture group.
+Pure numpy, no bpy: runs in a server's threads.
 
-Inside a texture's group (ALB, NOR, TEX or SHD) everything is merged so it looks as it did in
+Inside a texture's group everything is merged so it looks as it did in
 Procreate, with every layer turned on (one hidden on the iPad by mistake would lose the
 painting) - or, with visible_only, only the layers turned on (Photoshop: hidden means not
 used; the texture's own group counts either way); masks, clipping masks, opacity and blend
@@ -498,10 +498,12 @@ def bands_of(psd, root, override, background=None, seen=None, visible_only=False
         yield out
 
 
-def extract(data, kinds, stage, ignore=("uv layout", "base", "background", "background color"),
-            visible_only=False):
+def extract(data, kinds, stage, ignore=("background", "background color"), visible_only=False,
+            backgrounds=None):
     """Every texture of `kinds` found in the PSD, merged, as a PNG at stage('.png').
     visible_only: hidden layers are left out (default: every layer counts).
+    ignore: top-level names (their start) never reported as unused. backgrounds: {kind: rgb}
+    laid under a texture (a normal map: the flat normal).
     Returns ({kind: {"path": path or '' (empty), "blend": Blender mode, "mode": PSD key,
     "opacity": 0-1}}, unused top-level names, canvas size)."""
     psd = PSD(data)
@@ -514,7 +516,7 @@ def extract(data, kinds, stage, ignore=("uv layout", "base", "background", "back
         path = stage(".png")
         seen = [False]
         write_png(path, psd.W, psd.H, bands_of(
-            psd, root, override, FLAT_NORMAL if kind.upper() == "NOR" else None, seen,
+            psd, root, override, (backgrounds or {}).get(kind), seen,
             visible_only))
         filled = seen[0]
         found[kind] = {"path": path if filled else "", "mode": mode, "opacity": opacity,

@@ -8,6 +8,8 @@ from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
 from ... import identity as idn
+from ...pipekit.core import hooks
+from ...pipekit.devicelink import watch
 from . import export, project, transfer
 
 
@@ -455,15 +457,13 @@ class PPD_OT_adv_pack(bpy.types.Operator):
 
 
 def core_watch_folder():
-    from ..livelink import core
     try:
-        return core.watch_folder()
+        return hooks.call("livelink.folder", default="")
     except OSError:
         return ""
 
 
 def watch_received(path):
-    from ..livelink import watch
     return watch.received(path)
 
 

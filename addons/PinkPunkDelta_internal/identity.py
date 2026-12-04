@@ -18,7 +18,8 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        IntProperty,
                        FloatVectorProperty, PointerProperty, StringProperty)
 
-KINDS = ("ALB", "NOR", "SHD", "TEX")
+from .pipeline import KINDS, LAYOUT
+
 # the ramp-only build for customers (build_extension.py --customer): no file renaming, no
 # Save As fork - its textures are the delivery's own
 CUSTOMER = os.path.isfile(os.path.join(os.path.dirname(__file__), "customer.json"))
@@ -245,62 +246,18 @@ def psd_path(obj, name=None, blend=None, key=None):
 # A project is a folder holding ppd_project.json and the master .blend; its working files sit
 # below it (01.Bake). Every path the project stores is relative to that folder, so it works
 # from any drive letter. Outside a project nothing here changes how the add-on behaves.
-PROJECT_FILE = "ppd_project.json"
+PROJECT_FILE = LAYOUT.config_file
 FINAL_TEXTURES = "02.FinalTextures"
-_root_cache = {}
-
-
-def project_root(blend=None):
-    """The project folder the .blend is in (or below), '' when none."""
-    blend = bpy.data.filepath if blend is None else blend
-    if not blend:
-        return ""
-    d = os.path.dirname(os.path.abspath(blend))
-    hit = _root_cache.get(d)
-    if hit is not None:
-        return hit
-    found, cur = "", d
-    for _ in range(4):
-        if os.path.isfile(os.path.join(cur, PROJECT_FILE)):
-            found = cur
-            break
-        up = os.path.dirname(cur)
-        if up == cur:
-            break
-        cur = up
-    _root_cache[d] = found
-    return found
-
-
-def forget_projects():
-    _root_cache.clear()
+# the project folder is pipekit's (pipeline.LAYOUT): these keep the names the add-on uses
+project_root = LAYOUT.root
+forget_projects = LAYOUT.forget
+project_abs = LAYOUT.abs
+project_rel = LAYOUT.rel
+is_master = LAYOUT.is_master
 
 
 def in_project():
     return bool(project_root())
-
-
-def project_abs(rel):
-    root = project_root()
-    return os.path.normpath(os.path.join(root, rel)) if root and rel else ""
-
-
-def project_rel(path):
-    root = project_root()
-    if not root or not path:
-        return ""
-    try:
-        return os.path.relpath(os.path.abspath(path), root).replace("\\", "/")
-    except ValueError:          # another drive
-        return ""
-
-
-def is_master(blend=None):
-    """The .blend that sits in the project folder itself (the rig)."""
-    blend = bpy.data.filepath if blend is None else blend
-    root = project_root(blend)
-    return bool(root) and os.path.normcase(os.path.dirname(os.path.abspath(blend))) == \
-        os.path.normcase(root)
 
 
 def sheet_by_id(sid):

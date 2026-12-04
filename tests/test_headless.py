@@ -19,9 +19,13 @@ import PinkPunkDelta_internal as addon          # noqa: E402
 addon.register()
 from PinkPunkDelta_internal import identity as idn, links, material     # noqa: E402
 from PinkPunkDelta_internal.modules.bakenlink import bake               # noqa: E402
-from PinkPunkDelta_internal.modules.livelink import core, pc, prepare, psd, qr, watch  # noqa: E402
+from PinkPunkDelta_internal import psdsheet as prepare                       # noqa: E402
+from PinkPunkDelta_internal.modules.livelink import core                     # noqa: E402
+from PinkPunkDelta_internal.pipeline import STACK                            # noqa: E402
+from PinkPunkDelta_internal.pipekit.devicelink import pc, qr, watch          # noqa: E402
+from PinkPunkDelta_internal.pipekit.psd import write as psd                  # noqa: E402
 from PinkPunkDelta_internal.modules.qol import cleanup                  # noqa: E402
-from PinkPunkDelta_internal.modules.unpacking import compose            # noqa: E402
+from PinkPunkDelta_internal.pipekit.psd import read as compose              # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="ppd_test_")
 core.token = lambda: "testtoken"
@@ -142,7 +146,7 @@ def run():
     def stage(ext):
         staged.append(os.path.join(tmp, f"st{len(staged)}{ext}"))
         return staged[-1]
-    found, unused, size = compose.extract(data, ("ALB", "BASE", "SHD"), stage)
+    found, unused, size = STACK.extract(data, kinds=("ALB", "BASE", "SHD"), stage=stage)
     shd_gray = prepare.pixels(bpy.data.images.load(found["SHD"]["path"]))
     ok(abs(int(shd_gray[100, 100, 0]) - 128) <= 1 and shd_gray[100, 100, 3] == 255,
        "SHD starts as 50 % gray: changes nothing")
@@ -189,7 +193,7 @@ def run():
     ok(top == [f"UV layout k{okey}", "SHD", "TEX", "ALB", "BASE"], f"NOR left out {top}")
     uv = doc.pixels(doc.roots[-1], 0, doc.H)
     ok(doc.W == 4096 and not (uv[..., 3] > 0).any(), "4K; UV off is empty, still has the key")
-    found, unused, size = compose.extract(data, ("ALB", "BASE"), stage)
+    found, unused, size = STACK.extract(data, kinds=("ALB", "BASE"), stage=stage)
     base = prepare.pixels(bpy.data.images.load(found["BASE"]["path"]), 4096)
     blocks = base.reshape(1024, 4, 1024, 4, 4)
     ok((blocks == blocks[:, :1, :, :1]).all(), "BASE at 1/4: 4 x 4 blocks")
@@ -301,7 +305,7 @@ def run():
               shd)
     with open(p, "rb") as f:
         body = f.read()
-    found, _u, _s = compose.extract(body, ("SHD",), stage)
+    found, _u, _s = STACK.extract(body, kinds=("SHD",), stage=stage)
     ok((prepare.pixels(bpy.data.images.load(found["SHD"]["path"]), n) == shd).all(),
        "PSD round trip is exact")
 

@@ -4,7 +4,8 @@ import struct
 import bpy
 
 from ... import module_manager
-from . import core, operators, pc, setup_ui
+from ...pipekit.devicelink import pc
+from . import core, operators, setup_ui
 
 
 def draw_inbox(layout):

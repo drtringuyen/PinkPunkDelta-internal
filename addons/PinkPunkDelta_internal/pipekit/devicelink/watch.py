@@ -1,20 +1,19 @@
-"""Watches the PPD_Procreate folder of this PC: a PSD the iPad saves there (Procreate: Share > PSD >
-Save to Files) is imported like an upload and then copied to PPD_Procreate/Received - the artwork stays in Procreate.
-Runs in a thread and never touches bpy."""
+"""Watches a shared folder of this PC: a PSD a device saves there (Procreate: Share > PSD > Save to
+Files) is imported like an upload and then copied to <folder>/Received - the artwork stays on
+the device. Runs in a thread and never touches bpy."""
 import json
 import os
 import re
 import threading
 
-FOLDER = "PPD_Procreate"
 EVERY = 3.0             # seconds between looks at the folder
 TRIES = 5
 
 
-def folder():
-    """The fixed folder on this PC, made when missing. Shared on the network, so the iPad saves
-    straight into it."""
-    path = os.path.join(os.environ.get("SystemDrive", os.path.expanduser("~")) + os.sep, FOLDER)
+def folder(name):
+    """The fixed folder `name` on this PC's system drive, made when missing. Shared on the
+    network, so the device saves straight into it."""
+    path = os.path.join(os.environ.get("SystemDrive", os.path.expanduser("~")) + os.sep, name)
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -27,7 +26,7 @@ def _kept(path):
 
 
 def keep(path, data=None):
-    """An imported PSD is copied to PPD_Procreate/Received (the newest of a name replaces the older
+    """An imported PSD is copied to <folder>/Received (the newest of a name replaces the older
     one): to look into it, or to take it in again. The original stays where the iPad saved it -
     moving it away left the iPad's cached folder stale, and its next overwrite of the same name
     failed (Files: OSStatus -8062) until the share was ejected. data: the bytes already read, so
@@ -65,11 +64,13 @@ def names_of(stem):
 
 
 class Watcher:
-    def __init__(self, link, find, log, record, where=folder, auto=lambda: True):
-        """link: the LinkServer. find(name) -> the object's full name or ''. record: the json
-        file that remembers what was imported, so nothing is imported twice. auto() False:
-        a new PSD is only announced (self.arrived), the Receive button takes it in."""
+    def __init__(self, link, find, log, record, where, auto=lambda: True, key_of=None):
+        """link: the LinkServer. find(name, key='') -> the target's full name or ''. record: the
+        json file that remembers what was imported, so nothing is imported twice. where() -> the
+        folder. auto() False: a new PSD is only announced (self.arrived), the Receive button
+        takes it in. key_of(psd bytes) -> the key inside the file (a renamed canvas), or ''."""
         self.link, self.find, self.log = link, find, log
+        self.key_of = key_of or (lambda data: "")
         self.record, self.where, self.auto = record, where, auto
         self.arrived = False
         self.path = ""
@@ -97,7 +98,7 @@ class Watcher:
                 self.tell("watching", f"Watching {self.path}")
                 self.look()
             except Exception as e:
-                self.tell(f"folder:{e}", f"⚠ {FOLDER}: {e}")
+                self.tell(f"folder:{e}", f"⚠ {os.path.basename(str(self.path))}: {e}")
             self.quit.wait(EVERY)
 
     def tell(self, key, text):
@@ -129,13 +130,11 @@ class Watcher:
                               f"{os.path.basename(path)} arrived: Receive it in Blender")
                     self.arrived = True
 
-    @staticmethod
-    def _uv_key(path):
-        from .server import uv_key
+    def _uv_key(self, path):
         try:
             with open(path, "rb") as f:
-                return uv_key(f.read())
-        except OSError:
+                return self.key_of(f.read())
+        except (OSError, ValueError):
             return ""
 
     def _import(self, path, stamp):

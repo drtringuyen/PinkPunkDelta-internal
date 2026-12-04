@@ -1,18 +1,17 @@
 """Editing a layered PSD without re-encoding it: every layer record and its channel data are
 copied byte for byte, so what this add-on cannot read (adjustment layers, layer effects, smart
-objects, text) survives. Used by Pack (a layer added on top of a group, a group taken from
-another PSD) and by Send (groups left out, the canvas scaled for the iPad).
+objects, text) survives. Used to pack (a layer added on top of a group, a group taken from
+another PSD) and to send (groups left out, the canvas scaled for the device).
 
 Pure numpy, no bpy. 8-bit RGB PSD only (Procreate, Photoshop and Affinity save those)."""
 import struct
 
 import numpy as np
 
-from ..unpacking import compose
-from . import psd as psdw
+from . import read as compose
+from . import write as psdw
 
 GROUP_OPEN, GROUP_CLOSED, GROUP_END = compose.GROUP_OPEN, compose.GROUP_CLOSED, compose.GROUP_END
-ORDER = ("UV", "SHD", "TEX", "ALB", "BASE", "NOR")     # top first, as Send stacks them
 
 
 class Layer:
@@ -50,7 +49,10 @@ class Layer:
 
 
 class Raw:
-    def __init__(self, data):
+    """order: the group names top first, as the PSD stacks them (where add_group puts one)."""
+
+    def __init__(self, data, order=()):
+        self.order = tuple(order)
         data = bytes(data)
         p = compose.PSD(data)
         if p.big:
@@ -130,7 +132,7 @@ class Raw:
         return e, h
 
     def kinds(self):
-        return [k for k in ORDER if self.group(k)]
+        return [k for k in self.order if self.group(k)]
 
     def take_group(self, name):
         g = self.group(name)
@@ -142,16 +144,17 @@ class Raw:
             del self.layers[g[0]:g[1] + 1]
 
     def add_group(self, name, records):
-        """records (bottom first, end marker .. header) placed where Send's order puts the
+        """records (bottom first, end marker .. header) placed where the order puts the
         group: below the nearest group that stacks above it, else on top."""
-        above = [k for k in ORDER[:ORDER.index(name)] if self.group(k)] if name in ORDER \
+        order = self.order
+        above = [k for k in order[:order.index(name)] if self.group(k)] if name in order \
             else []
         at = self.group(above[-1])[0] if above else len(self.layers)
         self.layers[at:at] = records
 
     def add_on_top(self, name, layer):
         """layer on top inside the group `name`. A group whose one layer carries the blend
-        mode (Send puts SHD's Overlay there) hands it to the group first, so the group still
+        mode (a sent PSD may put it there) hands it to the group first, so the group still
         looks the same with two layers in it - and Blender still gets the mode."""
         e, h = self.group(name)
         inside = [la for la in self.layers[e + 1:h] if la.divider == 0]
@@ -334,15 +337,15 @@ def changed_layer(name, now, before, tolerance=3):
     return pixel_layer(name, px, int(t), int(l)), n / diff.size
 
 
-def flat(data, kind, visible_only=False):
-    """The group `kind` of the PSD merged as Blender gets it (straight RGBA uint8), or None."""
+def flat(data, kind, visible_only=False, background=None):
+    """The group `kind` of the PSD merged as Blender gets it (straight RGBA uint8), or None.
+    background: rgb laid under it (as read.extract's backgrounds)."""
     p = compose.PSD(data)
     pl = compose.plan(p, kind, visible_only)
     if pl is None:
         return None
     root, _remember, override = pl
-    bg = compose.FLAT_NORMAL if kind == "NOR" else None
-    return np.concatenate(list(compose.bands_of(p, root, override, bg,
+    return np.concatenate(list(compose.bands_of(p, root, override, background,
                                                 visible_only=visible_only)))
 
 
@@ -350,8 +353,8 @@ def size_of(data):
     return struct.unpack(">II", bytes(data[14:22]))[::-1]
 
 
-def for_ipad(data, size, drop=()):
-    """The PSD as Send gives it to the iPad: groups in `drop` left out, at size x size."""
+def for_device(data, size, drop=()):
+    """The PSD as a device gets it: groups in `drop` left out, at size x size."""
     raw = Raw(data)
     for k in drop:
         raw.drop_group(k)

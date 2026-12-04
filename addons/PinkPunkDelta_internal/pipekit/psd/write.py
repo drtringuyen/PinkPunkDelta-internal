@@ -1,4 +1,4 @@
-"""Layered 8-bit RGB PSD out (reading is modules/unpacking/compose.py), and a fast PNG writer.
+"""Layered 8-bit RGB PSD out (reading: read.py), and a fast PNG writer.
 Pure numpy - no bpy, so it runs in the server's threads. Pixels are top-down uint8 (H, W, 4),
 straight alpha."""
 import struct

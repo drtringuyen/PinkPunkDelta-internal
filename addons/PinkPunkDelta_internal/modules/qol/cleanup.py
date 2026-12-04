@@ -11,6 +11,8 @@ import tempfile
 import bpy
 
 from ... import identity as idn
+from ...pipeline import outbox
+from ...pipekit.core import hooks
 
 CATEGORIES = (
     ("unused", "Unused textures", "Texture files of objects that are gone or renamed"),
@@ -76,15 +78,11 @@ def collect():
     for e in _files(os.path.join(tex, "_previous")):
         if _ours(e.name, keys, legacy):
             found["previous"].append(e.path)
-    try:
-        from ..livelink import core
-        keys = {idn.short_key(o) for o in idn.objects()}
-        for e in _files(core.outbox()):
-            if e.name.lower().endswith(".psd") and idn.key_in(e.name) in keys:
-                found["sent"].append(e.path)
-        staging = core.server.staging if core.server is not None else ""
-    except ImportError:
-        staging = ""
+    keys = {idn.short_key(o) for o in idn.objects()}
+    for e in _files(outbox()):
+        if e.name.lower().endswith(".psd") and idn.key_in(e.name) in keys:
+            found["sent"].append(e.path)
+    staging = hooks.call("livelink.staging", default="")
     # one LiveLink per PC (its port): every other session's folder is a leftover
     for e in os.scandir(tempfile.gettempdir()):
         if e.name.startswith("ppd_livelink_") and e.is_dir() and \

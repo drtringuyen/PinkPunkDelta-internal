@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 
 from ... import identity as idn
-from ... import links, material
+from ... import links, material, psdsheet
 
 TMP = "PPD_BAKE_TMP"
 MARGIN = 32
@@ -274,32 +274,7 @@ def _black(img):
     return not px.reshape(-1, 4)[:, :3].any()
 
 
-def install(obj, kind, tmp):
-    """The finished file `tmp` becomes obj's texture: on disk, in the .blend, in the material."""
-    if links.locked():
-        os.remove(tmp)
-        raise RuntimeError(links.LOCK_MESSAGE)
-    path = idn.tex_path(obj, kind)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    links.set_aside(path)
-    os.replace(tmp, path)
-    img = idn.image(obj, kind)
-    if img is None:
-        img = bpy.data.images.load(path, check_existing=True)
-        idn.set_image(obj, kind, img)
-    if img.packed_file:
-        img.unpack(method='REMOVE')
-    if img.source != 'FILE':
-        img.source = 'FILE'
-    img.filepath = idn.relpath(path)
-    img.name = os.path.basename(path)
-    img.reload()
-    img.colorspace_settings.name = idn.colorspace(kind)
-    material.show_images(obj)
-    for o in idn.sheet_pieces(obj)[1:]:     # the other pieces on the sheet show it too
-        idn.set_image(o, kind, img)
-        material.show_images(o)
-    return img
+install = psdsheet.install      # the finished file becomes obj's texture (shared with LiveLink)
 
 
 def _bake_one(context, obj, src, kind, img, clear):

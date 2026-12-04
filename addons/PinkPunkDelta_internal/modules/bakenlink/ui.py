@@ -4,6 +4,7 @@ import bpy
 
 from ... import identity as idn
 from ... import module_manager
+from ...pipekit.core import hooks
 from . import bake, operators
 
 ICON = {"ALB": 'IMAGE_RGB', "NOR": 'NORMALS_FACE', "SHD": 'SHADING_RENDERED',
@@ -127,8 +128,7 @@ def draw_bake(layout, o, send=False):
         sp = layout.split(factor=0.28)
         sp.label(text="Send Size")
         sp.row(align=True).prop(wm, "ppd_send_size", expand=True)
-        from ..livelink import ui as link_ui
-        link_ui.draw_psd_layers(layout, wm)     # per layer: in or out, detail
+        hooks.call("livelink.draw_psd_layers", layout, wm, default=None)   # in or out, detail
     row = layout.row(align=True)
     if send:                # [Bake][Send][Receive]
         row = row.split(factor=0.5, align=True)
@@ -137,7 +137,6 @@ def draw_bake(layout, o, send=False):
     op = left.operator("ppd.bake", text=why or "Bake ALB + NOR", icon='RENDER_STILL')
     op.object_name = o.name
     if send:
-        from ..livelink import core as link_core
         right = row.row(align=True)
         st = _pack_state(o)
         if st is not None:      # a sheet (Advance Setup): Pack before it goes out
@@ -147,12 +146,12 @@ def draw_bake(layout, o, send=False):
         # Send works without a Source Mesh: it sends what is already there
         right.operator("ppd.prepare_psd", text="Send", icon='EXPORT').object_name = o.name
         sub = right.row(align=True)     # on only when this object's PSD waits in PPD_Procreate
-        waiting = bool(link_core.newest_psd(o))
+        waiting = bool(hooks.call("livelink.newest_psd", o, default=""))
         sub.enabled = waiting
-        sub.alert = waiting and not link_core.auto_receive()
+        sub.alert = waiting and not hooks.call("livelink.auto_receive", default=True)
         sub.operator("ppd.receive_psd", text="Receive", icon='IMPORT').object_name = o.name
         right.prop(wm, "ppd_auto_receive", text="", icon='TIME')
-        if st is not None and st["stale"] and link_core.packed_psd(o):
+        if st is not None and st["stale"] and hooks.call("livelink.packed_psd", o, default=""):
             col = layout.column(align=True)
             col.alert = True
             for line in ["Not packed:"] + _stale(st):
@@ -164,13 +163,11 @@ def _pack_state(o):
     sh = idn.sheet_of(o)
     if sh is None or not idn.owns_sheet(sh):
         return None
-    from ..advance_setup import project
-    return project.pack_state(sh)
+    return hooks.call("sheet.pack_state", sh, default=None)
 
 
 def _stale(st):
-    from ..advance_setup import project
-    return project.stale_lines(st)
+    return hooks.call("sheet.stale_lines", st, default=[])
 
 
 def _object(layout):
@@ -204,8 +201,7 @@ class PINKPUNKDELTA_INTERNAL_PT_Bakenlink(_Step):
         link = module_manager.is_loaded("livelink")
         draw_bake(layout, o, send=link)
         if link and not elsewhere(o) and not idn.is_master():
-            from ..livelink import ui as link_ui
-            link_ui.draw_sent(layout, o)
+            hooks.call("livelink.draw_sent", layout, o, default=None)
 
 
 class PINKPUNKDELTA_INTERNAL_PT_Textures(_Step):

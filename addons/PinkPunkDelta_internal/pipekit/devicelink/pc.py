@@ -1,11 +1,11 @@
-"""What this PC needs so the iPad reaches it: detected without admin rights, set up with one
-Windows prompt. No bpy, runs in threads.
+"""What this PC needs so a device (an iPad) reaches it: detected without admin rights, set up with
+one Windows prompt. No bpy, runs in threads. The add-on names it all once: configure().
 
 Set up: the folder shared for the user's own account only, and two firewall rules for private
 networks and the local subnet. Nothing else is opened; Remove takes it all away again.
 
-The iPad account (ppdipad): a local Windows account in no group, so it cannot sign in at the
-PC, allowed into PPD_Procreate and blocked from every other share. The iPad logs in with it -
+The device account: a local Windows account in no group, so it cannot sign in at the PC,
+allowed into the shared folder and blocked from every other share. The device logs in with it -
 a PIN never works over the network, and a Microsoft or company account often cannot."""
 import base64
 import ctypes
@@ -19,20 +19,21 @@ import tempfile
 import threading
 import time
 
-SHARE = "PPD_Procreate"
-RULE_LINK = "PPD LiveLink"          # the add-on version's rule: Blender, the link's port
-RULE_FILES = "PPD LiveLink files"   # the shared folder, TCP 445
-ACCOUNT = "ppdipad"
-ACCOUNT_NOTE = "iPad access to PPD_Procreate"   # marks the accounts made here
+SHARE = "Pipekit_Share"             # the shared folder's name (and its folder's)
+RULE_LINK = "Pipekit Link"          # the add-on version's rule: Blender, the link's port
+RULE_FILES = "Pipekit Link files"   # the shared folder, TCP 445
+ACCOUNT = "pipekitdevice"
+ACCOUNT_NOTE = "Device access to Pipekit_Share"     # marks the accounts made here
+LABEL, DEVICE, OWNER = "Pipekit Link", "device", "this add-on"   # what the windows say
 
-_CHECK = r"""
+_T_CHECK = r"""
 $ErrorActionPreference = 'SilentlyContinue'; $ProgressPreference = 'SilentlyContinue'
 $up = @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' })
 $nets = @(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } | ForEach-Object {
   $c = $_; $a = $up | Where-Object { $_.ifIndex -eq $c.InterfaceIndex }
   @{ ip = @($c.IPv4Address)[0].IPAddress; name = $c.InterfaceAlias; hardware = [bool]$a.HardwareInterface
      category = [string](Get-NetConnectionProfile -InterfaceIndex $c.InterfaceIndex).NetworkCategory } })
-$rules = @(@(Get-NetFirewallRule -DisplayName 'PPD LiveLink*') + @(Get-NetFirewallRule -Name 'FPS-SMB-In-TCP*') | Where-Object { [string]$_.Enabled -eq 'True' -and [string]$_.Action -eq 'Allow' } | ForEach-Object {
+$rules = @(@(Get-NetFirewallRule -DisplayName '@RULE@*') + @(Get-NetFirewallRule -Name 'FPS-SMB-In-TCP*') | Where-Object { [string]$_.Enabled -eq 'True' -and [string]$_.Action -eq 'Allow' } | ForEach-Object {
   @{ name = $_.DisplayName; program = [string]($_ | Get-NetFirewallApplicationFilter).Program
      port = [string]($_ | Get-NetFirewallPortFilter).LocalPort; profile = [string]$_.Profile } })
 $share = Get-SmbShare -Name '%SHARE%'
@@ -52,10 +53,10 @@ if ($u) {
 } | ConvertTo-Json -Depth 4 -Compress
 """
 
-_SETUP = r"""
+_T_SETUP = r"""
 $ErrorActionPreference = 'Stop'
 try {
-  Write-Host 'PPD LiveLink: setting up this PC for the iPad'
+  Write-Host '@LABEL@: setting up this PC for the @DEVICE@'
   $svc = Get-Service LanmanServer
   if ($svc.StartType -eq 'Disabled') { Set-Service LanmanServer -StartupType Automatic }
   if ($svc.Status -ne 'Running') { Start-Service LanmanServer }
@@ -69,19 +70,19 @@ try {
 } catch { Write-Host ''; Write-Host $_ -ForegroundColor Red; Read-Host 'Press Enter to close' }
 """
 
-_ACCOUNT = r"""
+_T_ACCOUNT = r"""
 $file = %PWFILE%
 try {
   $ErrorActionPreference = 'Stop'
-  Write-Host 'PPD LiveLink: the iPad account'
+  Write-Host '@LABEL@: the @DEVICE@ account'
   $name = %ACCOUNT%
   $pw = ConvertTo-SecureString ([IO.File]::ReadAllText($file)) -AsPlainText -Force
   Remove-Item -LiteralPath $file -Force
-  if (-not (Get-SmbShare -Name %SHARE% -ErrorAction SilentlyContinue)) { throw 'PPD_Procreate is not shared yet: press Set Up This PC first' }
+  if (-not (Get-SmbShare -Name %SHARE% -ErrorAction SilentlyContinue)) { throw '@SHARE@ is not shared yet: press Set Up This PC first' }
   $u = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
-  if ($u -and $u.Description -ne %NOTE%) { throw ($name + ' is an account PPD did not make. Pick another name.') }
+  if ($u -and $u.Description -ne %NOTE%) { throw ($name + ' is an account @OWNER@ did not make. Pick another name.') }
   if ($u) { Set-LocalUser -Name $name -Password $pw; Enable-LocalUser -Name $name }
-  else { New-LocalUser -Name $name -Password $pw -FullName 'PPD iPad' -Description %NOTE% -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword | Out-Null }
+  else { New-LocalUser -Name $name -Password $pw -FullName '@OWNER@ @DEVICE@' -Description %NOTE% -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword | Out-Null }
   $acct = "$env:COMPUTERNAME\$name"
   foreach ($s in Get-SmbShare | Where-Object { -not $_.Special -and $_.Name -notin %SHARE%, 'print$' -and $_.ShareType -eq 'FileSystemDirectory' }) {
     Block-SmbShareAccess -Name $s.Name -AccountName $acct -Force | Out-Null
@@ -92,16 +93,16 @@ try {
 finally { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } }
 """
 
-_ACCOUNT_TERMINAL = r"""
+_T_ACCOUNT_TERMINAL = r"""
 $result = %RESULT%
 try {
   $ErrorActionPreference = 'Stop'
   $name = %ACCOUNT%
-  Write-Host "PPD LiveLink: the iPad account $name on $env:COMPUTERNAME" -ForegroundColor Cyan
-  Write-Host 'The iPad logs in with it (Registered User). It only opens PPD_Procreate and cannot sign in at this PC.'
-  if (-not (Get-SmbShare -Name %SHARE% -ErrorAction SilentlyContinue)) { throw 'PPD_Procreate is not shared yet: press Set Up This PC in Blender first' }
+  Write-Host "@LABEL@: the @DEVICE@ account $name on $env:COMPUTERNAME" -ForegroundColor Cyan
+  Write-Host 'The @DEVICE@ logs in with it (Registered User). It only opens @SHARE@ and cannot sign in at this PC.'
+  if (-not (Get-SmbShare -Name %SHARE% -ErrorAction SilentlyContinue)) { throw '@SHARE@ is not shared yet: press Set Up This PC in Blender first' }
   $u = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
-  if ($u -and $u.Description -ne %NOTE%) { throw ($name + ' is an account PPD did not make. Pick another name in Blender.') }
+  if ($u -and $u.Description -ne %NOTE%) { throw ($name + ' is an account @OWNER@ did not make. Pick another name in Blender.') }
   if ($u) { Write-Host "$name exists: this gives it a new password. Close the window to cancel." -ForegroundColor Yellow }
   while ($true) {
     $p1 = Read-Host 'Password (10 or more characters)' -AsSecureString
@@ -113,7 +114,7 @@ try {
     Write-Host 'The two did not match. Try again.' -ForegroundColor Yellow
   }
   if ($u) { Set-LocalUser -Name $name -Password $p1; Enable-LocalUser -Name $name }
-  else { New-LocalUser -Name $name -Password $p1 -FullName 'PPD iPad' -Description %NOTE% -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword | Out-Null }
+  else { New-LocalUser -Name $name -Password $p1 -FullName '@OWNER@ @DEVICE@' -Description %NOTE% -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword | Out-Null }
   $acct = "$env:COMPUTERNAME\$name"
   foreach ($s in Get-SmbShare | Where-Object { -not $_.Special -and $_.Name -notin %SHARE%, 'print$' -and $_.ShareType -eq 'FileSystemDirectory' }) {
     Block-SmbShareAccess -Name $s.Name -AccountName $acct -Force | Out-Null
@@ -122,26 +123,54 @@ try {
   & icacls.exe %FOLDER% /grant ($acct + ':(OI)(CI)M') | Out-Null
   [IO.File]::WriteAllText($result, $c1)       # Blender shows it on the LiveLink page, then deletes this
   Write-Host ''
-  Write-Host "Done. On the iPad: Registered User, name $name and this password." -ForegroundColor Green
+  Write-Host "Done. On the @DEVICE@: Registered User, name $name and this password." -ForegroundColor Green
   Write-Host 'Blender shows both on the LiveLink page with Copy buttons.'
 } catch { Write-Host ''; Write-Host $_ -ForegroundColor Red }
 Read-Host 'Press Enter to close'
 """
 
-_ACCOUNT_REMOVE = r"""
+_T_ACCOUNT_REMOVE = r"""
 try {
   $u = Get-LocalUser -Name %ACCOUNT% -ErrorAction SilentlyContinue
   if ($u -and $u.Description -eq %NOTE%) { Remove-LocalUser -Name %ACCOUNT% }
 } catch { Write-Host $_ -ForegroundColor Red; Read-Host 'Press Enter to close' }
 """
 
-_REMOVE = r"""
+_T_REMOVE = r"""
 try {
   $s = Get-SmbShare -Name %SHARE% -ErrorAction SilentlyContinue
   if ($s -and $s.Path -eq %FOLDER%) { Remove-SmbShare -Name %SHARE% -Force }
   foreach ($n in %RULE%, %RULE_FILES%) { Get-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
 } catch { Write-Host $_ -ForegroundColor Red; Read-Host 'Press Enter to close' }
 """
+
+
+
+
+def configure(share, rule, account, label, device, owner, note=None, rule_files=None):
+    """The add-on's names for it all. Changing a name later orphans what an older setup made
+    (a firewall rule, the share): keep them once chosen."""
+    global SHARE, RULE_LINK, RULE_FILES, ACCOUNT, ACCOUNT_NOTE, LABEL, DEVICE, OWNER
+    SHARE, RULE_LINK, ACCOUNT = share, rule, account
+    RULE_FILES = rule_files or f"{rule} files"
+    ACCOUNT_NOTE = note or f"{device} access to {share}"
+    LABEL, DEVICE, OWNER = label, device, owner
+    _brand()
+
+
+def _brand():
+    global _CHECK, _SETUP, _ACCOUNT, _ACCOUNT_TERMINAL, _ACCOUNT_REMOVE, _REMOVE
+
+    def b(t):
+        for k, v in (("@RULE@", RULE_LINK), ("@LABEL@", LABEL), ("@SHARE@", SHARE),
+                     ("@OWNER@", OWNER), ("@DEVICE@", DEVICE)):
+            t = t.replace(k, v.replace("'", "''").replace('"', "'"))
+        return t
+    _CHECK, _SETUP, _ACCOUNT = b(_T_CHECK), b(_T_SETUP), b(_T_ACCOUNT)
+    _ACCOUNT_TERMINAL, _ACCOUNT_REMOVE, _REMOVE =         b(_T_ACCOUNT_TERMINAL), b(_T_ACCOUNT_REMOVE), b(_T_REMOVE)
+
+
+_brand()
 
 
 def quote(text):
@@ -185,7 +214,7 @@ def detect(account=ACCOUNT):
 
 
 def evaluate(d, folder, program, port, ip=""):
-    """The checks (key, ok, text) of a detection, and the network the iPad must use."""
+    """The checks (key, ok, text) of a detection, and the network the device must use."""
     nets = d.get("nets") or []
     nets = [nets] if isinstance(nets, dict) else nets
     net = next((n for n in nets if n["ip"] == ip), None) or \
@@ -212,8 +241,8 @@ def evaluate(d, folder, program, port, ip=""):
          if d.get("server") == "Running" else "Windows file sharing is off"),
         ("share", shared, f"{folder} is shared" if shared else
          (f"{SHARE} is another folder: {d['share']}" if other else f"{folder} is not shared yet")),
-        ("link", link, "Firewall lets the iPad page through" if link
-         else "Firewall blocks the iPad page"),
+        ("link", link, f"Firewall lets the {DEVICE} page through" if link
+         else f"Firewall blocks the {DEVICE} page"),
         ("files", files, "Firewall lets the folder through" if files
          else "Firewall rule for the folder is missing"),
     ]
@@ -221,15 +250,15 @@ def evaluate(d, folder, program, port, ip=""):
     if isinstance(acc, dict) and acc.get("name"):
         n = acc["name"]
         if not acc.get("exists"):
-            checks.append(("account", False, f"iPad account {n} is not made yet"))
+            checks.append(("account", False, f"{DEVICE} account {n} is not made yet"))
         elif not acc.get("ours"):
-            checks.append(("account", False, f"{n} is an account PPD did not make"))
+            checks.append(("account", False, f"{n} is an account {OWNER} did not make"))
         elif not acc.get("enabled"):
-            checks.append(("account", False, f"iPad account {n} is switched off"))
+            checks.append(("account", False, f"{DEVICE} account {n} is switched off"))
         elif acc.get("access") is False:
-            checks.append(("account", False, f"iPad account {n} may not use the folder"))
+            checks.append(("account", False, f"{DEVICE} account {n} may not use the folder"))
         else:
-            checks.append(("account", True, f"iPad account {n} is ready"))
+            checks.append(("account", True, f"{DEVICE} account {n} is ready"))
     return checks, (net["ip"] if net else "")
 
 
@@ -245,7 +274,7 @@ def new_password(n=12):
 def password_file(password):
     """The password for the admin window, in a file only this user can read; the window
     deletes it at once (Blender too, a little later, should the window never run)."""
-    fd, path = tempfile.mkstemp(prefix="ppd_", suffix=".txt")
+    fd, path = tempfile.mkstemp(prefix="pipekit_", suffix=".txt")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(password)
     return path
@@ -318,7 +347,7 @@ class Monitor:
         self.changed = False        # the panel should redraw
         self.lock = threading.Lock()
         self.until = 0.0            # look again every few seconds until then
-        self.account = ACCOUNT      # the iPad account to look for
+        self.account = ACCOUNT      # the device account to look for
 
     @property
     def ready(self):

@@ -7,8 +7,9 @@ from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from ... import identity as idn
 from ... import links
-from ..bakenlink import operators as bake_ops
-from . import core, qr
+from ...pipekit.core import hooks
+from ...pipekit.devicelink import qr
+from . import core
 
 _previews = None
 _shown = {"url": "", "key": "", "full": ""}
@@ -108,19 +109,19 @@ class PPD_OT_prepare_psd(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(bpy.data.filepath) and not bake_ops.busy and links.lock_poll(cls)
+        return bool(bpy.data.filepath) and not hooks.call("bake.busy", default=False) and \
+            links.lock_poll(cls)
 
     def invoke(self, context, event):
         """A sheet's packed PSD that is behind: say what, before it goes out."""
         o = bpy.data.objects.get(self.object_name) if self.object_name else None
         if o is not None and core.packed_psd(o):
-            from ..advance_setup import project
             sh = idn.sheet_of(o)
-            st = project.pack_state(sh, fresh=True)
-            if st["stale"]:
+            st = hooks.call("sheet.pack_state", sh, fresh=True, default=None)
+            if st is not None and st["stale"]:
                 return context.window_manager.invoke_confirm(
                     self, event, title=f"{sh.label} is not packed",
-                    message="\n".join(project.stale_lines(st) +
+                    message="\n".join(hooks.call("sheet.stale_lines", st) +
                                       ["Send sends the PSD as it was last packed.",
                                        "Pack first to get these into it."]),
                     confirm_text="Send Anyway", icon='WARNING')
