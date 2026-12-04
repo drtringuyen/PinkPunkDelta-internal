@@ -7,7 +7,6 @@ Layers - an import only ever goes down this list, never up, never into the add-o
     devicelink/   no bpy  a token-guarded HTTP server, a watched folder, Windows PC setup, QR
     texsheet/     bpy     a sheet: textures <-> one layered PSD, edited on other devices/apps
     handoff/      bpy     pieces (mesh, weights, rig) sent between .blend files by key
-    addon/        bpy     module registry (with requirements), name prefixes
 
 Shipping: every add-on carries its own copy (<addon>/pipekit) and imports it relatively
 (`from .pipekit import ...`), never as a top-level package - two add-ons with different
