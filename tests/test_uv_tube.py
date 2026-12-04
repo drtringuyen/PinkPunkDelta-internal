@@ -125,6 +125,16 @@ def run():
     tuv, _tco, _old = new_tris(full, n_faces)
     ok(np.all(tuv.mean(axis=1)[:, 1] > 0.97), "the tube in the strip left at the top")
 
+    print("== the operator run as EXEC (as a menu may): the tube still opens")
+    e = grid_mesh("Exec", (0, 0, .5, .5))
+    select_chain(e)
+    ok(bpy.ops.ppd.uv_tube('EXEC_DEFAULT') == {'FINISHED'}, "EXEC finishes")
+    tube = uv_tube.open_tube(bpy.context)
+    ok(tube is not None, "EXEC opened a tube")
+    ok(bpy.ops.ppd.uv_tube_finish(action='CONFIRM') == {'FINISHED'}, "Confirm from the panel's button")
+    bpy.ops.object.mode_set(mode='OBJECT')
+    ok(len(e.data.polygons) > 16, "its faces are in the mesh")
+
     print("== Cancel: the mesh as it was")
     c = grid_mesh("Cancel", (0, 0, .5, .5))
     edges = len(c.data.edges)
