@@ -94,8 +94,7 @@ class PPD_OT_link_guide(bpy.types.Operator):
 
 
 class PPD_OT_prepare_psd(bpy.types.Operator):
-    """Send the latest UV layout, BASE, ALB, TEX, SHD and NOR as one PSD (8K or 4K) to the iPad:
-    PPD_Procreate > To iPad (Procreate: Import), also on the LiveLink page"""
+    """Send the PSD (8K or 4K) to the iPad: PPD_Procreate > To iPad (Procreate: Import), also on the LiveLink page. A sheet's packed PSD goes as it is, with every layer in it; else one is built from the latest UV layout, BASE, ALB, TEX, SHD and NOR"""
     bl_idname = "ppd.prepare_psd"
     bl_label = "Send to iPad"
 
@@ -110,6 +109,22 @@ class PPD_OT_prepare_psd(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         return bool(bpy.data.filepath) and not bake_ops.busy and links.lock_poll(cls)
+
+    def invoke(self, context, event):
+        """A sheet's packed PSD that is behind: say what, before it goes out."""
+        o = bpy.data.objects.get(self.object_name) if self.object_name else None
+        if o is not None and core.packed_psd(o):
+            from ..advance_setup import project
+            sh = idn.sheet_of(o)
+            st = project.pack_state(sh, fresh=True)
+            if st["stale"]:
+                return context.window_manager.invoke_confirm(
+                    self, event, title=f"{sh.label} is not packed",
+                    message="\n".join(project.stale_lines(st) +
+                                      ["Send sends the PSD as it was last packed.",
+                                       "Pack first to get these into it."]),
+                    confirm_text="Send Anyway", icon='WARNING')
+        return self.execute(context)
 
     def execute(self, context):
         if self.object_name:
@@ -293,6 +308,12 @@ def register():
         description="Canvas of the PSD sent to the iPad, kept for this PC. 4K needs a "
                     "quarter of the memory: use it when Procreate crashes opening 8K. "
                     "What comes back is scaled up to 8K")
+    bpy.types.WindowManager.ppd_auto_receive = BoolProperty(
+        name="Auto Receive",
+        description="On: a PSD the iPad saves is unpacked into Blender as it arrives. Off: it "
+                    "waits in PPD_Procreate and Receive lights up - you take it in. Kept for "
+                    "this PC",
+        get=lambda self: core.auto_receive(), set=lambda self, v: core.set_auto_receive(v))
     for k in core.PSD_LAYERS:
         on, detail = _layer_props(k)
         setattr(bpy.types.WindowManager, f"ppd_psd_{k.lower()}", on)
@@ -327,6 +348,7 @@ def unregister():
         bpy.utils.unregister_class(c)
     del bpy.types.WindowManager.ppd_link_host
     del bpy.types.WindowManager.ppd_send_size
+    del bpy.types.WindowManager.ppd_auto_receive
     for k in core.PSD_LAYERS:
         delattr(bpy.types.WindowManager, f"ppd_psd_{k.lower()}")
         delattr(bpy.types.WindowManager, f"ppd_psd_{k.lower()}_detail")

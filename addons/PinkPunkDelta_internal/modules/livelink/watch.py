@@ -65,11 +65,13 @@ def names_of(stem):
 
 
 class Watcher:
-    def __init__(self, link, find, log, record, where=folder):
+    def __init__(self, link, find, log, record, where=folder, auto=lambda: True):
         """link: the LinkServer. find(name) -> the object's full name or ''. record: the json
-        file that remembers what was imported, so nothing is imported twice."""
+        file that remembers what was imported, so nothing is imported twice. auto() False:
+        a new PSD is only announced (self.arrived), the Receive button takes it in."""
         self.link, self.find, self.log = link, find, log
-        self.record, self.where = record, where
+        self.record, self.where, self.auto = record, where, auto
+        self.arrived = False
         self.path = ""
         self.seen = {}          # path -> stamp at the last look: imported once it is still
         self.tries = {}
@@ -120,7 +122,12 @@ class Watcher:
             still = self.seen.get(path) == stamp
             self.seen[path] = stamp
             if still and size:
-                self._import(path, stamp)
+                if self.auto():
+                    self._import(path, stamp)
+                elif ("held" + path + str(stamp)) not in self.told:
+                    self.tell("held" + path + str(stamp),
+                              f"{os.path.basename(path)} arrived: Receive it in Blender")
+                    self.arrived = True
 
     @staticmethod
     def _uv_key(path):
@@ -151,7 +158,7 @@ class Watcher:
                 data = f.read()
             if len(data) != stamp[1]:
                 return          # still being written
-            msg = self.link.receive(name, ".psd", data)
+            msg = self.link.receive(name, ".psd", data, watched=True)
         except Exception as e:
             if self.tries[key] >= TRIES:
                 self.log(f"⚠ {stem}.psd: {e}")

@@ -83,8 +83,19 @@ class LinkServer:
         os.makedirs(self.staging, exist_ok=True)
         return os.path.join(self.staging, uuid.uuid4().hex + ext)
 
-    def receive(self, stem, ext, data):
-        """One received file, unpacked in this thread so Blender does not freeze on it."""
+    hold = None     # () -> the folder an upload waits in when Auto Receive is off, else ''
+
+    def receive(self, stem, ext, data, watched=False):
+        """One received file, unpacked in this thread so Blender does not freeze on it. With
+        Auto Receive off, an uploaded PSD waits in the PPD_Procreate folder for the Receive
+        button instead (watched: it comes from that folder already)."""
+        folder = self.hold() if ext == ".psd" and self.hold and not watched else ""
+        if folder:
+            dest = os.path.join(folder, os.path.basename(stem) + ".psd")
+            with open(dest + ".part", "wb") as f:
+                f.write(data)
+            os.replace(dest + ".part", dest)
+            return "⏳ Saved on the PC: receive it in Blender (Auto Receive is off)"
         if ext == ".psd":
             item, problem = unpack_psd(stem, data, self.stage)
             if problem:

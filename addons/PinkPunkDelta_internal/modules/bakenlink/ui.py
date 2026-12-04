@@ -139,11 +139,38 @@ def draw_bake(layout, o, send=False):
     if send:
         from ..livelink import core as link_core
         right = row.row(align=True)
+        st = _pack_state(o)
+        if st is not None:      # a sheet (Advance Setup): Pack before it goes out
+            sub = right.row(align=True)
+            sub.alert = st["stale"]
+            sub.operator("ppd.adv_pack", text="Pack", icon='PACKAGE').object_name = o.name
         # Send works without a Source Mesh: it sends what is already there
         right.operator("ppd.prepare_psd", text="Send", icon='EXPORT').object_name = o.name
         sub = right.row(align=True)     # on only when this object's PSD waits in PPD_Procreate
-        sub.enabled = bool(link_core.newest_psd(o))
+        waiting = bool(link_core.newest_psd(o))
+        sub.enabled = waiting
+        sub.alert = waiting and not link_core.auto_receive()
         sub.operator("ppd.receive_psd", text="Receive", icon='IMPORT').object_name = o.name
+        right.prop(wm, "ppd_auto_receive", text="", icon='TIME')
+        if st is not None and st["stale"] and link_core.packed_psd(o):
+            col = layout.column(align=True)
+            col.alert = True
+            for line in ["Not packed:"] + _stale(st):
+                col.label(text=line, icon='ERROR' if line == "Not packed:" else 'BLANK1')
+
+
+def _pack_state(o):
+    """Pack's state for o's sheet when this file paints it, else None."""
+    sh = idn.sheet_of(o)
+    if sh is None or not idn.owns_sheet(sh):
+        return None
+    from ..advance_setup import project
+    return project.pack_state(sh)
+
+
+def _stale(st):
+    from ..advance_setup import project
+    return project.stale_lines(st)
 
 
 def _object(layout):

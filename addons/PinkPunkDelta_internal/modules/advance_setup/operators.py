@@ -1,6 +1,7 @@
 """Advance Setup operators. Everything that changes the .blend has UNDO (never from a timer)."""
 import os
 import subprocess
+import time
 
 import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
@@ -300,6 +301,18 @@ class PPD_OT_adv_open_psd(bpy.types.Operator):
         return _need(cls, sh is not None and idn.owns_sheet(sh),
                      "Open it from the working file that paints it")
 
+    def invoke(self, context, event):
+        sh = _sheet(context, self.index)
+        if sh is not None and os.path.isfile(idn.project_abs(sh.psd)):
+            st = project.pack_state(sh, fresh=True)
+            if st["stale"]:
+                return context.window_manager.invoke_confirm(
+                    self, event, title=f"{sh.label} is not packed",
+                    message="\n".join(project.stale_lines(st) +
+                                      ["Pack first to get these into the PSD."]),
+                    confirm_text="Open Anyway", icon='WARNING')
+        return self.execute(context)
+
     def execute(self, context):
         sh = _sheet(context, self.index)
         path = idn.project_abs(sh.psd)
@@ -318,6 +331,140 @@ class PPD_OT_adv_open_psd(bpy.types.Operator):
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
         return {'FINISHED'}
+
+
+_pack_shown = {}    # sid -> pack_state at the dialog: draw() shows it, execute() packs
+
+
+def _wrap(layout, text, width=62, **kw):
+    words, line = text.split(), ""
+    for w in words:
+        if line and len(line) + len(w) + 1 > width:
+            layout.label(text=line, **kw)
+            line, kw = w, {}
+        else:
+            line = f"{line} {w}".strip()
+    if line:
+        layout.label(text=line, **kw)
+
+
+def _pack_sheet(context, index=-1, object_name=""):
+    if object_name:
+        o = bpy.data.objects.get(object_name)
+        return idn.sheet_of(o) if o is not None else None
+    return _sheet(context, index)
+
+
+class PPD_OT_adv_pack(bpy.types.Operator):
+    """Bring the sheet's PSD up to date before it goes out (Send, Open PSD): Procreate's newest PSD, and what Blender painted or baked since as a layer on top of each group. Shows what it will do first"""
+    bl_idname = "ppd.adv_pack"
+    bl_label = "Pack"
+
+    index: IntProperty(default=-1, options={'HIDDEN'})
+    object_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    base: EnumProperty(
+        name="Keep", items=[
+            ('AUTO', "Newest", "The one saved last"),
+            ('PROCREATE', "Procreate's", "Procreate's PSD becomes the base"),
+            ('PSD', "The PSD's", "The PSD (Photoshop / Affinity) stays the base")],
+        options={'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        return _need(cls, project.role() != "", "Only in a project file (2. Advance Setup)")
+
+    def invoke(self, context, event):
+        sh = _pack_sheet(context, self.index, self.object_name)
+        if sh is None or not idn.owns_sheet(sh):
+            self.report({'WARNING'}, "Pack it in the working file that paints its sheet")
+            return {'CANCELLED'}
+        _pack_shown[sh.sid] = project.pack_state(sh, fresh=True)
+        return context.window_manager.invoke_props_dialog(
+            self, width=460, title=f"Pack {sh.label}", confirm_text="Pack")
+
+    def draw(self, context):
+        sh = _pack_sheet(context, self.index, self.object_name)
+        st = _pack_shown.get(sh.sid) if sh is not None else None
+        if st is None:
+            return
+        col = self.layout.column(align=True)
+        psd = idn.project_abs(sh.psd)
+        proc = st["procreate"]
+        if proc and st["psd_new"]:
+            box = col.box()
+            box.alert = True
+            _wrap(box, f"Both changed since the last Pack: Procreate's "
+                       f"{os.path.basename(proc[1])} and {sh.psd} (Photoshop / Affinity). "
+                       f"Keep which one as the base?", icon='ERROR')
+            box.row().prop(self, "base", expand=True)
+            col.separator()
+        if proc:
+            _wrap(col, f"Base: {os.path.basename(proc[1])}, saved by Procreate at "
+                       f"{time.strftime('%H:%M', time.localtime(proc[0]))}", icon='IMPORT')
+            if os.path.dirname(proc[1]) == core_watch_folder() and not \
+                    watch_received(proc[1]):
+                _wrap(col, "It is not in Blender yet: Unpack PSD afterwards to see it",
+                      icon='INFO')
+        elif os.path.isfile(psd):
+            _wrap(col, f"Base: {sh.psd}", icon='FILE_IMAGE')
+        else:
+            _wrap(col, f"No PSD yet: {sh.psd} is made from the textures", icon='FILE_NEW')
+        if st["dirty"]:
+            _wrap(col, "Painted, not saved yet: " + ", ".join(st["dirty"]) +
+                  " - saved first", icon='FILE_TICK')
+        if st["blender"] and (os.path.isfile(psd) or proc):
+            _wrap(col, "Changed in Blender: " + ", ".join(st["blender"]) + ". Each gets a "
+                  "layer 'Blender <date>' on top of its group, with only the pixels that "
+                  "changed", icon='BLENDER')
+            if not st["packed"]:
+                _wrap(col, "First Pack: every texture is compared with the PSD", icon='INFO')
+        if not (proc or st["blender"] or st["dirty"]) and os.path.isfile(psd):
+            _wrap(col, "Up to date: nothing to pack", icon='CHECKMARK')
+        by = project.psd_state(sh)[2]
+        if by:
+            sub = col.column(align=True)
+            sub.alert = True
+            _wrap(sub, f"Checked out by {by}: if Photoshop or Affinity has it open, close it "
+                       f"there without saving, or it saves over the Pack", icon='LOCKED')
+        for name in project.psd_conflicts(sh):
+            _wrap(col, f"Conflict copy {name} is left alone", icon='ERROR')
+        if os.path.isfile(psd):
+            r = col.row()
+            r.active = False
+            r.label(text=f"The PSD before goes to _previous", icon='FILE_BACKUP')
+
+    def execute(self, context):
+        sh = _pack_sheet(context, self.index, self.object_name)
+        if sh is None:
+            return {'CANCELLED'}
+        if context.window:
+            context.window.cursor_set('WAIT')
+        try:
+            notes = project.pack(sh, self.base)
+        except (RuntimeError, OSError, ValueError, MemoryError) as e:
+            self.report({'ERROR'}, str(e) or "Out of memory")
+            return {'CANCELLED'}
+        finally:
+            if context.window:
+                context.window.cursor_set('DEFAULT')
+            _pack_shown.pop(sh.sid, None)
+        for n in notes:
+            print("[PPD Pack]", n)
+        self.report({'INFO'}, f"{sh.label}: " + "; ".join(notes))
+        return {'FINISHED'}
+
+
+def core_watch_folder():
+    from ..livelink import core
+    try:
+        return core.watch_folder()
+    except OSError:
+        return ""
+
+
+def watch_received(path):
+    from ..livelink import watch
+    return watch.received(path)
 
 
 class PPD_OT_adv_release(bpy.types.Operator):
@@ -602,28 +749,63 @@ class PPD_OT_adv_open_work(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _make_active(context, o):
+    for x in context.selected_objects:
+        x.select_set(False)
+    if o.name in context.view_layer.objects:
+        o.select_set(True)
+        context.view_layer.objects.active = o
+
+
 class PPD_OT_adv_externalize(bpy.types.Operator):
-    """Move the active high-poly source to 00.HighMesh/<name>.blend and link it back: this file gets light, a bake appends it for as long as it runs"""
+    """Offload the active high-poly source to 00.HighMesh/<name>.blend and link it back: this file gets light, a bake appends it for as long as it runs. Bring Back makes it local again"""
     bl_idname = "ppd.adv_externalize"
-    bl_label = "Move to 00.HighMesh"
+    bl_label = "Offload High-Poly"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
     def poll(cls, context):
         o = context.active_object
-        return _need(cls, project.role() == 'WORK' and o is not None and o.type == 'MESH'
-                     and o.library is None and not o.ppd.is_setup,
-                     "In a working file: make a high-poly source active")
+        return _need(cls, project.role() in ('WORK', 'MASTER') and o is not None
+                     and o.type == 'MESH' and o.library is None and not o.ppd.is_setup,
+                     "In a project file: make a local high-poly source active")
 
     def execute(self, context):
         if context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
         try:
-            lib, _o = project.externalize(context.active_object)
+            lib, o = project.externalize(context.active_object)
         except (RuntimeError, OSError) as e:
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
-        self.report({'INFO'}, f"Linked from {project.rel_to_project(lib)}")
+        _make_active(context, o)
+        self.report({'INFO'}, f"Offloaded: linked from {project.rel_to_project(lib)}")
+        return {'FINISHED'}
+
+
+class PPD_OT_adv_bring_back(bpy.types.Operator):
+    """Bring the active high-poly source back from 00.HighMesh as a local object, to edit or sculpt it here. Offload sends the edits back to 00.HighMesh"""
+    bl_idname = "ppd.adv_bring_back"
+    bl_label = "Bring Back High-Poly"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        o = context.active_object
+        return _need(cls, project.role() in ('WORK', 'MASTER') and o is not None
+                     and o.type == 'MESH' and bool(project.high_lib(o)),
+                     "Make a high-poly source linked from 00.HighMesh active")
+
+    def execute(self, context):
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        try:
+            o = project.bring_back(context.active_object)
+        except (RuntimeError, OSError) as e:
+            self.report({'ERROR'}, str(e))
+            return {'CANCELLED'}
+        _make_active(context, o)
+        self.report({'INFO'}, f"{o.name} is local again")
         return {'FINISHED'}
 
 
@@ -694,10 +876,10 @@ class PPD_OT_adv_check(bpy.types.Operator):
 CLASSES = (PPD_OT_adv_new_project, PPD_OT_adv_set_export, PPD_OT_adv_new_sheet,
            PPD_OT_adv_assign, PPD_OT_adv_unassign, PPD_OT_adv_scan, PPD_OT_adv_relink_psd,
            PPD_OT_adv_relink_folder, PPD_OT_adv_unpack_file, PPD_OT_adv_unpack_sheet,
-           PPD_OT_adv_open_psd, PPD_OT_adv_release, PPD_OT_adv_send_back, PPD_OT_adv_receive,
+           PPD_OT_adv_open_psd, PPD_OT_adv_pack, PPD_OT_adv_release, PPD_OT_adv_send_back, PPD_OT_adv_receive,
            PPD_OT_adv_send_new, PPD_OT_adv_send_out, PPD_OT_adv_receive_master,
            PPD_OT_adv_reload_rig, PPD_OT_adv_open_work,
-           PPD_OT_adv_externalize, PPD_OT_adv_export, PPD_OT_adv_check)
+           PPD_OT_adv_externalize, PPD_OT_adv_bring_back, PPD_OT_adv_export, PPD_OT_adv_check)
 
 
 def register():

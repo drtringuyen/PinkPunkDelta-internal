@@ -62,8 +62,13 @@ def _draw_sheet(layout, sh):
     row.label(text=f"Textures  {sh.folder}", icon='FILE_FOLDER')
     row.operator("ppd.adv_relink_folder", text="", icon='FILEBROWSER')
     exists, changed, by = project.psd_state(sh)
+    st = project.pack_state(sh) if mine else None
     if mine:
         row = box.row(align=True)
+        sub = row.row(align=True)
+        sub.alert = st["stale"] and exists
+        sub.operator("ppd.adv_pack", text="Pack", icon='PACKAGE').index = \
+            list(idn.scene_data().sheets).index(sh)
         row.operator("ppd.adv_open_psd", text="Open PSD" if exists else "Make & Open PSD",
                      icon='GREASEPENCIL')
         sub = row.row(align=True)
@@ -76,10 +81,29 @@ def _draw_sheet(layout, sh):
         box.label(text=f"Checked out by {by}", icon='LOCKED')
     if changed:
         box.label(text="The PSD was saved since its last unpack", icon='INFO')
+    if st is not None and st["stale"] and exists:
+        col = box.column(align=True)
+        col.alert = True
+        for i, line in enumerate(["Not packed:"] + project.stale_lines(st)):
+            col.label(text=line, icon='ERROR' if i == 0 else 'BLANK1')
     for name in project.psd_conflicts(sh):
         r = box.row()
         r.alert = True
         r.label(text=f"Conflict copy: {name} - merge it by hand", icon='ERROR')
+
+
+def _draw_high(layout, context):
+    """Offload / Bring Back for the active high-poly source (a piece's Original)."""
+    o = context.active_object
+    if o is None or o.type != 'MESH' or o.ppd.is_setup or \
+            not any(p.ppd.original == o for p in idn.objects()):
+        return
+    if o.library is None:
+        layout.operator("ppd.adv_externalize", icon='LINK_BLEND')
+    elif project.high_lib(o):
+        r = layout.row(align=True)
+        r.label(text=f"{o.name}: linked from {project.HIGH}", icon='LINKED')
+        r.operator("ppd.adv_bring_back", text="Bring Back", icon='IMPORT')
 
 
 class PINKPUNKDELTA_INTERNAL_PT_AdvanceSetup(bpy.types.Panel):
@@ -150,12 +174,10 @@ class PINKPUNKDELTA_INTERNAL_PT_AdvanceSetup(bpy.types.Panel):
                 r.label(text=", ".join(o.name for o in rigs) + ": the master's rig",
                         icon='ARMATURE_DATA')
                 r.operator("ppd.adv_reload_rig", text="", icon='FILE_REFRESH')
-            o = context.active_object
-            if o is not None and o.type == 'MESH' and o.library is None and \
-                    not o.ppd.is_setup and any(p.ppd.original == o for p in idn.objects()):
-                box.operator("ppd.adv_externalize", icon='LINK_BLEND')
+            _draw_high(box, context)
         else:
             box.operator("ppd.adv_send_new", icon='EXPORT')
+            _draw_high(box, context)
             box.label(text="Working files", icon='FILE_BLEND')
             sent = {rel: (data, new) for rel, data, new in back}
             files = _waiting.get("files", [])

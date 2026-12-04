@@ -17,10 +17,14 @@ UV_OPACITY = 64         # 25 %
 
 def pixels(img, size=idn.SIZE):
     """The image's file as top-down uint8 RGBA, scaled to `size` when it is not."""
-    path = idn.abspath(img)
+    return pixels_of(idn.abspath(img), img.colorspace_settings.name, size)
+
+
+def pixels_of(path, colorspace, size=idn.SIZE):
+    """An image file as top-down uint8 RGBA, scaled to `size` when it is not."""
     work = bpy.data.images.load(path, check_existing=False)
     try:
-        work.colorspace_settings.name = img.colorspace_settings.name
+        work.colorspace_settings.name = colorspace
         if tuple(work.size) != (size, size):
             work.scale(size, size)
         buf = np.empty(size * size * 4, np.float32)

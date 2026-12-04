@@ -197,15 +197,58 @@ def ipad_memory(size=None, layers=None):
     return n, n * size * size * 4
 
 
+_auto = []         # Auto Receive, read once: the watcher's thread asks every few seconds
+
+
+def auto_receive():
+    """Auto Receive (per PC, on by default): a PSD from the iPad is unpacked as it arrives.
+    Off: it waits in PPD_Procreate and the Receive button takes it in."""
+    if not _auto:
+        _auto.append(bool(config().get("auto_receive", True)))
+    return _auto[0]
+
+
+def set_auto_receive(on):
+    save_config(auto_receive=bool(on))
+    _auto[:] = [bool(on)]
+
+
+def packed_psd(obj):
+    """The sheet's PSD (Advance Setup) when obj's sheet has one: Send hands that on - the
+    layers of every editor in it - instead of building one from the textures. '' when none."""
+    sh = idn.sheet_of(obj)
+    if sh is None or not idn.owns_sheet(sh):
+        return ""
+    path = idn.project_abs(sh.psd)
+    return path if os.path.isfile(path) else ""
+
+
 def send(obj):
-    """The object's latest textures, UV layout and BASE as one PSD in the outbox. Older PSDs
-    of the same object (before a rename) go."""
+    """The object's PSD in the outbox: its sheet's packed PSD when it has one (groups turned
+    off in PSD Layers left out, at the Send Size), else built from its latest textures, UV
+    layout and BASE. Older PSDs of the same object (before a rename) go."""
     if links.locked():
         raise RuntimeError(links.LOCK_MESSAGE)
     why = idn.sheet_problem(obj)
     if why:
         raise RuntimeError(why)
-    path = prepare.prepare(obj, outbox_path(obj), send_size(), psd_layers())
+    packed = packed_psd(obj)
+    if packed:
+        from . import psd_edit
+        with open(packed, "rb") as f:
+            data = f.read()
+        drop = [k for k, v in psd_layers().items() if not v["on"] and k != "UV"]
+        path = outbox_path(obj)
+        os.makedirs(outbox(), exist_ok=True)
+        if not drop and psd_edit.size_of(data) == (send_size(), send_size()):
+            out = data
+        else:
+            out = psd_edit.for_ipad(data, send_size(), drop)
+        with open(path + ".part", "wb") as f:
+            f.write(out)
+        os.replace(path + ".part", path)
+    else:
+        path = prepare.prepare(obj, outbox_path(obj), send_size(), psd_layers())
     short = idn.short_key(obj)
     for e in os.scandir(outbox()):
         if e.name.lower().endswith(".psd") and idn.key_in(e.name) == short \
@@ -250,6 +293,10 @@ def put(obj, kind, path):
 
 def deliver(obj, item, kind=""):
     done = [put(obj, k or kind, p) for k, p in item["files"].items()]
+    sh = idn.sheet_of(obj)
+    if sh is not None and idn.owns_sheet(sh):   # Pack: these came from a PSD, not Blender
+        from ..advance_setup import project
+        project.record_unpacked(sh, [k or kind for k in item["files"]])
     note = ""
     for k, (mode, opacity, label) in item.get("blend", {}).items():
         if k not in item["files"]:
@@ -441,6 +488,10 @@ def tick():
                     job.done.set()
                 redraw()
                 _last = 0.0
+        if watcher is not None and watcher.arrived:     # Auto Receive off: light Receive
+            watcher.arrived = False
+            _psd_cache.clear()
+            redraw()
         if time.time() - _last > 2.0:
             publish()
             _last = time.time()
@@ -459,8 +510,9 @@ def start():
     check_pc()
     publish()
     record = os.path.join(bpy.utils.user_resource('CONFIG', create=True), "ppd_watch.json")
+    s.hold = lambda: "" if auto_receive() else watch_folder()
     watcher = watch.Watcher(s, lambda n, key="": match(s, n, key), log, record,
-                            lambda: watch_folder())
+                            lambda: watch_folder(), auto_receive)
     watcher.start()
     if not bpy.app.timers.is_registered(tick):
         bpy.app.timers.register(tick, first_interval=0.1, persistent=True)

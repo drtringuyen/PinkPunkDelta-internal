@@ -8,7 +8,10 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import traceback
+
+import numpy as np
 
 import bpy
 
@@ -21,6 +24,8 @@ from PinkPunkDelta_internal import identity as idn, links          # noqa: E402
 from PinkPunkDelta_internal.modules.advance_setup import (export, operators, project,  # noqa
                                                           transfer)
 from PinkPunkDelta_internal.modules.bakenlink import bake           # noqa: E402
+from PinkPunkDelta_internal.modules.livelink import core, prepare, psd_edit, watch  # noqa
+from PinkPunkDelta_internal.modules.unpacking import compose        # noqa: E402
 
 idn.SIZE = 512          # small bakes: the logic is the same
 tmp = tempfile.mkdtemp(prefix="ppd_adv_")
@@ -105,6 +110,23 @@ def run():
     ok(linked.library.filepath.startswith("//"), "library path relative " + linked.library.filepath)
     ok("High" not in [o.name for o in bpy.data.objects if o.library is None], "no local copy")
 
+    print("bring the high-poly back, edit it, offload it again")
+    ok(project.high_lib(linked) == os.path.normpath(lib), "linked from 00.HighMesh")
+    local = project.bring_back(linked)
+    ok(local.library is None and local.name == "High", "local again")
+    ok(a.ppd.original == local and b.ppd.original == local, "pieces follow it")
+    ok("High.blend" not in [x.name for x in bpy.data.libraries], "the library went")
+    img = local.data.materials[0].node_tree.nodes["Image Texture"].image
+    ok(img.library is None and local.data.library is None, "its mesh and image local too")
+    ok(img.filepath.startswith("//") and os.path.isfile(idn.abspath(img)) and
+       "00.HighMesh" in idn.abspath(img), "its texture still found " + img.filepath)
+    n_verts = len(local.data.vertices)
+    local.data.vertices[0].co.z += 0.5          # an edit here
+    lib, linked = project.externalize(local)
+    ok(linked.library is not None and a.ppd.original == linked, "offloaded again")
+    ok(len(linked.data.vertices) == n_verts and abs(linked.data.vertices[0].co.z - 1.5) < 1e-4,
+       "the edit is in 00.HighMesh")
+
     print("sheet")
     sh = project.new_sheet("Body")
     project.assign([a, b], sh)
@@ -140,6 +162,91 @@ def run():
     ok(project.psd_state(sh)[2] == project.who(), "checked out")
     project.release(sh)
     ok(not project.psd_state(sh)[2], "released")
+
+    print("pack")
+    drive = os.path.join(tmp, "PPD_Procreate")
+    os.makedirs(drive, exist_ok=True)
+    core.watch_folder = lambda: drive
+    st = project.pack_state(sh, fresh=True)
+    ok(not st["stale"], f"made, then unpacked: nothing to pack {st}")
+
+    def paint(img, color):
+        w, h = img.size
+        px = np.array(img.pixels[:], np.float32).reshape(h, w, 4)
+        px[10:60, 10:60] = color
+        img.pixels.foreach_set(px.ravel())
+        ok(img.is_dirty, f"{img.name} painted")
+
+    paint(a.ppd.alb, (1, 0, 0, 1))
+    shd_png = idn.sheet_tex_path(sh, "SHD")
+    paint(a.ppd.shd, (0.9, 0.9, 0.9, 1))
+    st = project.pack_state(sh, fresh=True)
+    ok(st["stale"] and set(st["dirty"]) == {"ALB", "SHD"}, f"not packed: {st['dirty']}")
+    notes = project.pack(sh)
+    ok(sum("layer 'Blender" in n for n in notes) == 2, "; ".join(notes))
+    ok(not a.ppd.alb.is_dirty, "the painting was saved first")
+    ok(os.path.isfile(os.path.join(P, "_previous", "Body.psd")), "the PSD before in _previous")
+    with open(psd_path, "rb") as f:
+        data = f.read()
+    raw = psd_edit.Raw(data)
+    for k in ("ALB", "SHD"):
+        e, h = raw.group(k)
+        top = raw.layers[h - 1]
+        ok(top.name.startswith("Blender"), f"{k}: '{top.name}' on top of its group")
+        now = prepare.pixels_of(idn.sheet_tex_path(sh, k), idn.colorspace(k), raw.W)
+        flat = psd_edit.flat(data, k)
+        ok(int(np.abs(now.astype(int) - flat.astype(int)).max()) <= project.PACK_TOLERANCE,
+           f"{k}: the PSD looks like Blender's texture")
+    e, h = raw.group("SHD")
+    ok(raw.layers[h].blend == "over", "SHD's Overlay moved to its group")
+    found = compose.extract(data, ["SHD"], lambda ext: os.path.join(tmp, "x" + ext))[0]
+    ok(found["SHD"]["mode"] == "over", "Blender still gets SHD as Overlay")
+    ok(not project.pack_state(sh, fresh=True)["stale"], "packed")
+    ok(project.pack(sh)[-1].startswith("Up to date"), "again: nothing to pack")
+
+    print("send: the packed PSD, for the iPad")
+    small = psd_edit.for_ipad(data, 256, drop=["NOR"])
+    sraw = psd_edit.Raw(small)
+    ok((sraw.W, sraw.H) == (256, 256) and sraw.group("NOR") is None, "half size, no NOR")
+    ok(sraw.group("ALB") is not None and
+       raw.layers[raw.group("ALB")[1] - 1].name == sraw.layers[sraw.group("ALB")[1] - 1].name,
+       "the layers came along")
+    ok(psd_edit.flat(small, "ALB").shape == (256, 256, 4), "readable")
+
+    print("auto receive off: a PSD from Procreate waits")
+    calls = []
+
+    class FakeLink:
+        def receive(self, *args, **kw):
+            calls.append(args)
+            return "✓"
+
+    ipad = os.path.join(drive, idn.canvas_name(a) + ".psd")
+    with open(ipad, "wb") as f:
+        f.write(small)
+    old = time.time() - 5
+    os.utime(ipad, (old, old))
+    w = watch.Watcher(FakeLink(), lambda n, key="": a.name, lambda m: None,
+                      os.path.join(tmp, "record.json"), lambda: drive, lambda: False)
+    w.path = drive               # _run() sets it; the test calls look() itself
+    w.look()
+    w.look()
+    ok(not calls and w.arrived, "only announced")
+    st = project.pack_state(sh, fresh=True)
+    ok(st["stale"] and st["procreate"] and st["procreate"][1] == ipad, "Pack sees it")
+
+    print("pack: Procreate's PSD becomes the base")
+    notes = project.pack(sh)
+    ok(any(n.startswith("Base:") for n in notes) and any("NOR: kept" in n for n in notes),
+       "; ".join(notes))
+    with open(psd_path, "rb") as f:
+        packed = psd_edit.Raw(f.read())
+    ok(packed.W == idn.SIZE and packed.group("NOR") is not None, "back at full size, NOR kept")
+    ok(project.read_sheet(sh)["unpacked"] < os.path.getmtime(psd_path),
+       "not in Blender yet: Unpack PSD lights up")
+    w.auto = lambda: True
+    w.look()
+    ok(calls, "auto receive on: taken in")
 
     print("split a piece: it stays on the sheet")
     dup = a.copy()
