@@ -168,6 +168,9 @@ class PPD_Sheet(bpy.types.PropertyGroup):
 class PPD_SceneData(bpy.types.PropertyGroup):
     central: StringProperty()           # old files: the file name every name started with
     central_path: StringProperty()      # the .blend these keys belong to (its home)
+    tex_folder: StringProperty()        # Save As "Use This File's Textures" into another
+                                        # folder: the textures folder it shares, relative to
+                                        # this .blend's folder ('' = the one beside it)
     legacy_central: StringProperty()    # the prefix an upgrade took off (Clean Up finds its files)
     keys_seen: StringProperty()         # every key this .blend gave out: Clean Up finds the
                                         # files of objects deleted since
@@ -223,6 +226,10 @@ def set_image(obj, kind, img):
 
 
 def tex_dir(blend=None):
+    if blend is None and bpy.data.filepath:
+        shared = scene_data().tex_folder
+        if shared:
+            return os.path.normpath(os.path.join(os.path.dirname(bpy.data.filepath), shared))
     blend = blend or bpy.data.filepath
     return os.path.join(os.path.dirname(blend), TEX_FOLDER) if blend else ""
 

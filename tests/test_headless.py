@@ -448,6 +448,33 @@ def run():
     ok(low.ppd.key == key0 and links.same(idn.abspath(low.ppd.alb), alb0) and
        not links.locked(), "the original is as it was")
 
+    print("save as, use this file's textures")
+    n_tex = len(os.listdir(os.path.join(tmp, "textures")))
+    shared_dir = os.path.join(tmp, "backup", "071226")
+    os.makedirs(shared_dir)
+    shared = os.path.join(shared_dir, "VHC_Shared.blend")
+    bpy.ops.ppd.fork_save(filepath=shared, textures='SHARE')
+    low = idn.objects()[0]
+    ok(links.same(bpy.data.filepath, shared) and low.ppd.key == key0, "Save As shared: same keys")
+    ok(len(os.listdir(os.path.join(tmp, "textures"))) == n_tex and
+       not os.path.isdir(os.path.join(shared_dir, "textures")), "nothing copied")
+    ok(links.same(idn.tex_dir(), os.path.join(tmp, "textures")) and
+       links.same(idn.abspath(low.ppd.alb), alb0), "it paints into the original's textures")
+    ok(not links.locked(), "and is not locked")
+    links._tick()
+    ok(os.path.isfile(alb0), "a sync leaves them where they are")
+    bpy.ops.wm.open_mainfile(filepath=shared)
+    low = idn.objects()[0]
+    ok(links.same(idn.tex_dir(), os.path.join(tmp, "textures")) and not links.locked() and
+       links.same(idn.abspath(low.ppd.alb), alb0), "still so when opened again")
+    bpy.ops.wm.open_mainfile(filepath=first)
+    shared_copy = os.path.join(shared_dir, "VHC_SharedCopy.blend")
+    bpy.ops.ppd.fork_save(filepath=shared_copy, copy=True, textures='SHARE')
+    ok(os.path.isfile(shared_copy) and links.same(bpy.data.filepath, first) and
+       links.same(links.home(), first) and not idn.scene_data().tex_folder,
+       "Save Copy shared: this session stays the original")
+    low = idn.objects()[0]
+
     print("lock")
     third = os.path.join(tmp, "VHC_Third.blend")
     bpy.ops.wm.save_as_mainfile(filepath=third)     # around the add-on: no fork

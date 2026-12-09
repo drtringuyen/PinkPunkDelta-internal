@@ -338,7 +338,9 @@ def fork(blend, plan, keys):
                 pass
         raise
     s = idn.scene_data()
-    undo = {"home": s.central_path, "seen": s.keys_seen, "objects": [], "images": []}
+    undo = {"home": s.central_path, "seen": s.keys_seen, "tex": s.tex_folder,
+            "objects": [], "images": []}
+    s.tex_folder = ""                           # the copies sit beside the new .blend
     s.keys_seen = " ".join(keys.values())       # the old keys are the original's
     for o, key in keys.items():
         d = o.ppd
@@ -365,6 +367,32 @@ def unfork(undo):
         img.name = name
     s = idn.scene_data()
     s.central_path, s.keys_seen = undo["home"], undo["seen"]
+    s.tex_folder = undo.get("tex", s.tex_folder)
+
+
+def share(blend):
+    """Save As "Use This File's Textures": .blend `blend` keeps the keys and paints into this
+    file's textures and PSDs where they are - nothing is copied or moved. Saved into another
+    folder, it remembers this textures folder relative to its own (so another drive letter
+    still finds it). Returns what `unshare` needs (for Save Copy). Call only from an UNDO
+    operator, inside `paused()`."""
+    s = idn.scene_data()
+    undo = {"home": s.central_path, "seen": s.keys_seen, "tex": s.tex_folder}
+    folder = idn.tex_dir()
+    if same(folder, idn.tex_dir(blend)):
+        s.tex_folder = ""
+    else:
+        try:
+            s.tex_folder = os.path.relpath(folder, os.path.dirname(blend))
+        except ValueError:                      # another drive
+            s.tex_folder = folder
+    s.central_path = blend                      # its home: it is not locked
+    return undo
+
+
+def unshare(undo):
+    s = idn.scene_data()
+    s.central_path, s.keys_seen, s.tex_folder = undo["home"], undo["seen"], undo["tex"]
 
 
 # ------------------------------------------------------------------ checking

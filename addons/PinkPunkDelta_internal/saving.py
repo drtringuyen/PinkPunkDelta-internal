@@ -1,5 +1,9 @@
-"""Save As and Save Copy fork the textures: the new .blend gets new keys and its own copies of
-every texture and PSD, so it never paints into the original's files. Cancel saves nothing.
+"""Save As and Save Copy ask whether the new .blend gets a new set of textures:
+- Use This File's Textures: same keys, nothing copied; it paints into this file's textures
+  where they are (from another folder it remembers that folder, links.share).
+- Duplicate New Texture Set: new keys and its own copies of every texture and PSD, so it
+  never paints into the original's files (links.fork).
+Cancel saves nothing.
 
 Ctrl+Shift+S and File > Save As / Save Copy run PPD_OT_save_as. Without set-up objects it is
 Blender's own Save As. A .blend that got a new name some other way is locked (links.locked)
@@ -7,7 +11,7 @@ and 01.Setup offers Fork Textures for it."""
 import os
 
 import bpy
-from bpy.props import BoolProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from . import identity as idn
 from . import links
@@ -23,7 +27,7 @@ def _blend(path):
 
 
 class PPD_OT_save_as(bpy.types.Operator):
-    """Save the .blend under a new name. Its textures and PSDs are forked: copied under new keys, so the new file never paints into this one's"""
+    """Save the .blend under a new name. Asks whether the new file keeps painting into this file's textures or gets its own copies"""
     bl_idname = "ppd.save_as"
     bl_label = "Save As"
 
@@ -39,8 +43,8 @@ class PPD_OT_save_as(bpy.types.Operator):
     @classmethod
     def description(cls, context, props):
         if props and props.copy:
-            return ("Save a copy of the .blend. The copy gets its own textures and PSDs "
-                    "(copied under new keys); this file stays as it is")
+            return ("Save a copy of the .blend. Asks whether the copy paints into this file's "
+                    "textures or gets its own; this file stays as it is")
         return cls.__doc__
 
     def invoke(self, context, event):
@@ -74,6 +78,14 @@ class PPD_OT_fork_save(bpy.types.Operator):
 
     filepath: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})   # empty: fork this .blend
     copy: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    # Save As / Save Copy only (Fork Textures in place always duplicates); remembers the last
+    textures: EnumProperty(name="Textures", items=[
+        ('SHARE', "Use This File's Textures",
+         "Nothing is copied: the new .blend paints into this file's textures and PSDs. "
+         "Paint in one of the two at a time"),
+        ('NEW', "Duplicate New Texture Set",
+         "Copy every texture and PSD under new keys: the new .blend paints into its own "
+         "files only")], default='NEW')
 
     @classmethod
     def poll(cls, context):
@@ -85,16 +97,53 @@ class PPD_OT_fork_save(bpy.types.Operator):
     def _target(self):
         return _blend(self.filepath) if self.filepath else bpy.data.filepath
 
+    def _choice(self):
+        """Save As / Save Copy into another .blend from an unlocked one: the user chooses."""
+        return bool(self.filepath) and not links.locked()
+
     def invoke(self, context, event):
         plan, _keys = links.fork_plan(self._target())
         self._count = len(plan)
         self._size = links.plan_size(plan)
         title = "Save Copy" if self.copy else "Save As" if self.filepath else "Fork Textures"
+        if self._choice():
+            return context.window_manager.invoke_props_dialog(
+                self, width=480, title=f"{title}: a new set of textures too?",
+                confirm_text=title)
         return context.window_manager.invoke_props_dialog(
             self, width=460, title=f"{title} forks the textures",
             confirm_text="Fork & Save")
 
+    def _draw_choice(self, context):
+        layout = self.layout
+        target = self._target()
+        n = len(idn.objects())
+        layout.label(text=f"{n} painted object{'' if n == 1 else 's'} in this file. "
+                          "Should the new file get its own textures?", icon='QUESTION')
+        layout.separator()
+
+        share = layout.box().column(align=True)
+        share.prop_enum(self, "textures", 'SHARE', icon='LINKED')
+        share.label(text="Nothing is copied. Both .blends paint into the same textures:",
+                    icon='BLANK1')
+        share.label(text="paint in one of them at a time.", icon='BLANK1')
+
+        new = layout.box().column(align=True)
+        new.prop_enum(self, "textures", 'NEW', icon='DUPLICATE')
+        new.label(text=f"{getattr(self, '_count', 0)} files, about "
+                       f"{_gb(getattr(self, '_size', 0))}, copied to", icon='BLANK1')
+        new.label(text="    " + idn.tex_dir(target), icon='BLANK1')
+        new.label(text="Its iPad canvases are new - Send to iPad again from it.", icon='BLANK1')
+
+        layout.separator()
+        if self.copy:
+            layout.label(text="This session stays the original.", icon='INFO')
+        layout.label(text="Cancel saves nothing.", icon='CANCEL')
+
     def draw(self, context):
+        if self._choice():
+            self._draw_choice(context)
+            return
         col = self.layout.column(align=True)
         target = self._target()
         n = len(idn.objects())
@@ -113,9 +162,28 @@ class PPD_OT_fork_save(bpy.types.Operator):
         col.separator()
         col.label(text="Cancel saves nothing.", icon='CANCEL')
 
+    def _save_shared(self, target):
+        """Same keys, same texture files: only the .blend is new."""
+        with links.paused():
+            undo = links.share(target)
+            try:
+                bpy.ops.wm.save_as_mainfile(filepath=target, copy=self.copy,
+                                            relative_remap=True)
+            except RuntimeError as e:
+                links.unshare(undo)
+                self.report({'ERROR'}, f"Not saved: {e}")
+                return {'CANCELLED'}
+            if self.copy:
+                links.unshare(undo)
+        self.report({'INFO'}, f"Saved {os.path.basename(target)}: it paints into the same "
+                              "textures as this one")
+        return {'FINISHED'}
+
     def execute(self, context):
         target = self._target()
         in_place = links.same(target, bpy.data.filepath)
+        if self._choice() and not in_place and self.textures == 'SHARE':
+            return self._save_shared(target)
         if context.window is not None:
             context.window.cursor_set('WAIT')
         with links.paused():
