@@ -12,6 +12,8 @@ from bpy.props import BoolProperty, PointerProperty
 GROUP_NAME = "GP Sketch Lines v2"
 ASSET_FILE = os.path.join(os.path.dirname(__file__), "assets", "SketchLines_nodes.blend")
 MOD_NAME = "Sketch Lines"
+# The node group's own default (0.005) is about one pixel from a camera 25-30 m away
+THICKNESS = 0.012
 
 
 # ---------------------------------------------------------------- helpers
@@ -71,6 +73,9 @@ def add_sketch_modifier(obj):
     group = ensure_node_group()
     mod = obj.modifiers.new(MOD_NAME, 'NODES')
     mod.node_group = group
+    thick = socket_value(mod, "Thickness")
+    if thick is not None:
+        thick.value = THICKNESS
     la = lineart_modifier(obj)
     mat_sock = socket_value(mod, "Material")
     if mat_sock is not None:
@@ -98,6 +103,8 @@ def ink_material():
         mat = bpy.data.materials.new("SL_Ink")
         bpy.data.materials.create_gpencil_data(mat)
         mat.grease_pencil.color = (0.02, 0.02, 0.02, 1.0)
+    if mat.grease_pencil is not None:
+        mat.grease_pencil.show_stroke = True    # a new GP material starts with it off: no lines
     return mat
 
 
