@@ -87,6 +87,9 @@ BLEND_ITEMS = [(k, k.replace("_", " ").title(), "") for k in (
     "MIX", "MULTIPLY", "SCREEN", "OVERLAY", "ADD", "SUBTRACT", "DARKEN", "LIGHTEN", "DODGE",
     "BURN", "SOFT_LIGHT", "LINEAR_LIGHT", "DIFFERENCE", "EXCLUSION", "DIVIDE", "HUE",
     "SATURATION", "COLOR", "VALUE")]
+SHD_BLEND_ITEMS = [("OVERLAY", "Overlay", "Shifts the light: darker toward Shadow, lighter "
+                                          "toward High, 50 % gray leaves it")] + \
+    [i for i in BLEND_ITEMS if i[0] != "OVERLAY"]
 
 
 def _blend_changed(self, context):
@@ -122,6 +125,12 @@ class PPD_ObjectData(bpy.types.PropertyGroup):
     tex_blend: EnumProperty(name="TEX Blend", items=BLEND_ITEMS, default='MIX',
                             update=_blend_changed)
     tex_opacity: FloatProperty(name="TEX Opacity", min=0.0, max=1.0, default=1.0,
+                               subtype='FACTOR', update=_blend_changed)
+    # SHD: Overlay shifts the light (darker toward Shadow, lighter toward High); any other
+    # mode lays SHD's color over the shaded color in that mode (Multiply darkens it)
+    shd_blend: EnumProperty(name="SHD Blend", items=SHD_BLEND_ITEMS, default='OVERLAY',
+                            update=_blend_changed)
+    shd_opacity: FloatProperty(name="SHD Opacity", min=0.0, max=1.0, default=1.0,
                                subtype='FACTOR', update=_blend_changed)
     # ALB: 0 takes on the ramp's colors, 1 keeps its own, banded by the ramp's brightness.
     # TEX never takes the ramp's colors: 0 is banded by the ramp's brightness, 1 is flat
@@ -170,10 +179,6 @@ class PPD_SceneData(bpy.types.PropertyGroup):
         name="Pack Textures", default=True,
         description="Export: the textures go inside the .blend (one file to ship). Off: they "
                     "go into a Textures folder beside it")
-    unpack_all_layers: BoolProperty(
-        name="All Layers On", default=True,
-        description="Unpack: every layer counts, hidden or not (a layer someone forgot to turn "
-                    "on is not lost). Off: only the layers turned on in the PSD count")
 
 
 def scene_data():

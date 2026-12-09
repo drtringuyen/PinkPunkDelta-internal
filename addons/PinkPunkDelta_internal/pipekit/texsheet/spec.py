@@ -89,9 +89,8 @@ class Stack:
         found, unused, _size = self.extract(data, stage, visible_only=visible_only)
         item["key"] = self.key_of(data)
         for kind, f in found.items():
-            if not f["path"]:
-                item["note"] += f" {kind} is empty, its file was kept."
-                continue
+            if f["empty"]:      # emptied on purpose: it comes back empty, the old one goes
+                item["note"] += f" {kind} is empty: unpacked empty."
             item["files"][kind] = f["path"]
             if self.by_name.get(kind) is not None and self.by_name[kind].keeps_blend:
                 item["blend"][kind] = (f["blend"], f["opacity"],
@@ -101,8 +100,6 @@ class Stack:
                 f" (put it in the {_or(self.kinds)} group)."
         if not found:
             return None, f"⚠ {stem}: no group named {_or(self.kinds)}"
-        if not item["files"]:
-            return None, f"⚠ {stem}:{item['note']}"
         return item, ""
 
     def flat(self, data, kind, visible_only=False):

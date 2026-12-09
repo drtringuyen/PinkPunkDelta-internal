@@ -85,8 +85,9 @@ def run():
         data = f.read()
     ok(STACK.key_of(data) == "3f9a2c", "the key comes back from the layer name")
     item, problem = STACK.unpack("Sheet", data, stage)
-    ok(not problem and set(item["files"]) == {"PAINT", "MASK"}, f"textures {item['files']}")
-    ok("NRM is empty" in item["note"], "an empty texture is named")
+    ok(not problem and set(item["files"]) == {"PAINT", "MASK", "NRM"},
+       f"textures {item['files']}")
+    ok("NRM is empty: unpacked empty" in item["note"], "an empty texture is named, and comes back")
     ok(item["blend"]["PAINT"][0] == "MIX", "PAINT hands its blend mode back")
     flat = STACK.flat(data, "PAINT")
     ok((flat[:, N // 2:] == paint[:, N // 2:]).all(), "PAINT round trip is exact")

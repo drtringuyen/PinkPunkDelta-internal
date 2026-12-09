@@ -284,8 +284,7 @@ def unpack_psd(path, sh):
     os.makedirs(stage, exist_ok=True)
     try:
         item, problem = STACK.unpack(os.path.splitext(os.path.basename(path))[0], data,
-                                     lambda ext: os.path.join(stage, uuid.uuid4().hex + ext),
-                                     visible_only=not idn.scene_data().unpack_all_layers)
+                                     lambda ext: os.path.join(stage, uuid.uuid4().hex + ext))
         if problem:
             raise RuntimeError(problem)
         msg = psdsheet.deliver(obj, item)
@@ -521,8 +520,7 @@ def pack(sh, base="AUTO"):
         more, did = tpack.layer_changes(
             STACK, raw, kinds,
             lambda k: prepare.pixels_of(idn.sheet_tex_path(sh, k), idn.colorspace(k), raw.W),
-            "Blender " + time.strftime("%d.%m %H:%M"), PACK_TOLERANCE,
-            visible_only=not idn.scene_data().unpack_all_layers)
+            "Blender " + time.strftime("%d.%m %H:%M"), PACK_TOLERANCE)
         notes += more
         changed = changed or did
     if changed:

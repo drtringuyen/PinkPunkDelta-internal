@@ -163,7 +163,9 @@ def run():
     print("empty")
     data = write([{"name": "SHD", "children": [{"name": "SHD", "px": None}]}])
     found, _u, _s = STACK.extract(data, kinds=("SHD",), stage=stage)
-    ok(found["SHD"]["path"] == "", "an empty group gives no file")
+    ok(found["SHD"]["empty"] and os.path.isfile(found["SHD"]["path"]),
+       "an emptied group still gives its file")
+    ok(not load(found["SHD"]["path"])[..., 3].any(), "... fully transparent")
 
 
 code = 0

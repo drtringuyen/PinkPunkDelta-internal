@@ -504,8 +504,10 @@ def extract(data, kinds, stage, ignore=("background", "background color"), visib
     visible_only: hidden layers are left out (default: every layer counts).
     ignore: top-level names (their start) never reported as unused. backgrounds: {kind: rgb}
     laid under a texture (a normal map: the flat normal).
-    Returns ({kind: {"path": path or '' (empty), "blend": Blender mode, "mode": PSD key,
-    "opacity": 0-1}}, unused top-level names, canvas size)."""
+    A group that is there but holds nothing still gets its file (transparent, or its
+    background): the artist emptied it, so it comes back empty. A group not there is left out.
+    Returns ({kind: {"path": path, "empty": nothing painted in it, "blend": Blender mode,
+    "mode": PSD key, "opacity": 0-1}}, unused top-level names, canvas size)."""
     psd = PSD(data)
     found = {}
     for kind in kinds:
@@ -518,8 +520,7 @@ def extract(data, kinds, stage, ignore=("background", "background color"), visib
         write_png(path, psd.W, psd.H, bands_of(
             psd, root, override, (backgrounds or {}).get(kind), seen,
             visible_only))
-        filled = seen[0]
-        found[kind] = {"path": path if filled else "", "mode": mode, "opacity": opacity,
+        found[kind] = {"path": path, "empty": not seen[0], "mode": mode, "opacity": opacity,
                        "blend": BLENDER_MODE.get(mode, "MIX")}
         psd._cache.clear()
     wanted = {k.casefold() for k in kinds}

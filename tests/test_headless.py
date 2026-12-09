@@ -318,7 +318,8 @@ def run():
 
     r = call(url + "/upload?t=testtoken", *form("Wheel.psd", body))
     print("  ", r["body"].decode().encode("ascii", "replace").decode())
-    ok(low.ppd.shd is not None and low.ppd.tex is None, "SHD in, empty TEX left alone")
+    ok(low.ppd.shd is not None and low.ppd.tex is not None, "SHD in, the emptied TEX too")
+    ok(low.ppd.tex.pixels[3] == 0 and b"TEX is empty" in r["body"], "... transparent, and named")
     ok(tuple(low.ppd.shd.size) == (8192, 8192), "scaled to 8K")
     ok(b"Sketch" in r["body"], "unused layer is named")
     names(low)
@@ -339,7 +340,8 @@ def run():
     core.drop(core.inbox[0])
     r = call(url + "/upload?t=testtoken&object=Wheel&name=Anything%20(1).psd", body,
              {"Content-Type": "application/octet-stream"})
-    ok(b"Wheel: SHD" in r["body"] and not core.inbox, "Send back goes to its object")
+    ok(b"Wheel: " in r["body"] and b"SHD" in r["body"] and not core.inbox,
+       "Send back goes to its object")
     ok(core.server.requests[-1]["received"] == len(body), "upload is noted")
     r = call(url + "/upload?t=testtoken", b"")
     ok(r["code"] == 400 and b"empty file" in r["body"], "empty upload is named")
@@ -348,7 +350,7 @@ def run():
     ok(not core.inbox and core.find_object("Untitled_Artwork") == low, "and is remembered")
     names(low)
     r = call(url + f"/upload?t=testtoken", *form(f"Anything_k{okey} (2).psd", body))
-    ok(b"Wheel: SHD" in r["body"], "the key in the name finds it")
+    ok(b"Wheel: " in r["body"] and b"SHD" in r["body"], "the key in the name finds it")
     r = call(url + "/upload?t=testtoken", *form("Other_k0123ab.psd", body))
     ok(len(core.inbox) == 1, "a key of another .blend waits")
     core.drop(core.inbox[0])
@@ -357,7 +359,7 @@ def run():
     with open(keyed, "rb") as f:
         keyed = f.read()
     r = call(url + "/upload?t=testtoken", *form("Renamed in Procreate.psd", keyed))
-    ok(b"Wheel: SHD" in r["body"], "or the key in the UV layer's name")
+    ok(b"Wheel: " in r["body"] and b"SHD" in r["body"], "or the key in the UV layer's name")
     grouped = os.path.join(tmp, "g.psd")
     psd.write(grouped, n, [{"name": "TEX", "opacity": 128, "children": [
         {"name": "a", "px": shd, "blend": "mul "}, {"name": "b", "px": shd}]},

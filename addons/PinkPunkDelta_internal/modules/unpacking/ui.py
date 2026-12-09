@@ -9,7 +9,7 @@ def _active(context):
 
 
 class PPD_OT_blend_reset(bpy.types.Operator):
-    """ALB and TEX back to Normal at 100 %, taking on the ramp's colors"""
+    """ALB and TEX back to Normal at 100 %, taking on the ramp's colors; SHD back to Overlay at 100 %"""
     bl_idname = "ppd.blend_reset"
     bl_label = "Reset Blending"
     bl_options = {'REGISTER', 'UNDO'}
@@ -21,7 +21,8 @@ class PPD_OT_blend_reset(bpy.types.Operator):
     def execute(self, context):
         d = _active(context).ppd
         d.alb_blend = d.tex_blend = 'MIX'
-        d.alb_opacity = d.tex_opacity = 1.0
+        d.shd_blend = 'OVERLAY'
+        d.alb_opacity = d.tex_opacity = d.shd_opacity = 1.0
         d.alb_original = d.tex_original = 0.0
         return {'FINISHED'}
 
@@ -52,7 +53,7 @@ class PINKPUNKDELTA_INTERNAL_PT_Unpacking(bpy.types.Panel):
     def _blending(layout, d):
         col = layout.column(align=True)
         col.label(text="How the groups blend, as in Procreate:")
-        for k in ("alb", "tex"):
+        for k in ("alb", "tex", "shd"):
             row = col.row(align=True)
             row.label(text=k.upper())
             row.prop(d, k + "_blend", text="")

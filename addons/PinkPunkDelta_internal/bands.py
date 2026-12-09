@@ -12,8 +12,10 @@ EEVEE refuses a material that reads dozens of them. Every part has a light spect
     LIGHT    NOR bends the normal -> Light Evaluation -> the part's shade ramp -> Diffuse Light
              (x the light's color when Light Color is on)
              Light Evaluation (Glossy) above the part's Gloss border -> Gloss color
-    SHD      gray: 0.5 leaves the light as it is, darker pushes it toward Shadow, lighter
-             toward High (where painted: its alpha). Applied to the light before the ramp
+    SHD      Overlay (default): gray 0.5 leaves the light as it is, darker pushes it toward
+             Shadow, lighter toward High (where painted: its alpha), on the light before the
+             ramp. Any other mode (Multiply...): SHD's color over the shaded color in that
+             mode, by its alpha x SHD Opacity
     EXPOSURE multiplies the light (every light counts, averaged)
     POWER    with Light Power on, each light also counts x its Light Info Power (Blender's own
              unit: a 100 W point ~2.5, sun strength 1 ~0.32), so a stronger light adds up more
@@ -28,7 +30,7 @@ from . import identity as idn
 ATTR = "PPD_PART"
 TAG = "PPD_"
 VERSION = 2
-NEWEST = "LIGHT_POWER"          # a node only the latest shader has: older ones are rebuilt
+NEWEST = "SHD_MIX"              # a node only the latest shader has: older ones are rebuilt
 CLAY = (0.8, 0.8, 0.8, 1.0)
 GRAY = (0.5, 0.5, 0.5, 1.0)
 ROUGHNESS = 0.35
@@ -162,6 +164,14 @@ def write_blend(obj):
     n = nt.nodes.get(f"{TAG}TEX_FULL")
     if n is not None:
         n.blend_type = d.tex_blend
+    overlay = d.shd_blend == 'OVERLAY'
+    n = nt.nodes.get(f"{TAG}SHD_MIX")
+    if n is not None:
+        n.blend_type = 'MIX' if overlay else d.shd_blend
+    for name, v in (("SHD_OPACITY", d.shd_opacity), ("SHD_LIGHT", 1.0 if overlay else 0.0)):
+        n = nt.nodes.get(f"{TAG}{name}")
+        if n is not None:
+            n.outputs[0].default_value = v
 
 
 def copy_bands(src, dst):
@@ -434,9 +444,16 @@ def _graph(obj, nt):
     glossy.inputs["Roughness"].default_value = ROUGHNESS
     bw = g.new("ShaderNodeRGBToBW", "SHD_VALUE", (-1100, -1500))
     g.link(gin["SHD"], bw.inputs[0])
-    shd_amount = g.math('MULTIPLY', gin["SHD Alpha"], gin["Show SHD"], (-900, -1550))
+    # SHD: Overlay (SHD_LIGHT 1) shifts the light; any other mode (SHD_LIGHT 0) mixes its
+    # color over the shaded color at SHD_MIX instead
+    shd_overlay = obj.ppd.shd_blend == 'OVERLAY'
+    shd_op = g.value("SHD_OPACITY", obj.ppd.shd_opacity, (-1100, -1650))
+    shd_light = g.value("SHD_LIGHT", 1.0 if shd_overlay else 0.0, (-1100, -1750))
+    shd_amount = g.math('MULTIPLY', g.math('MULTIPLY', gin["SHD Alpha"], gin["Show SHD"],
+                                           (-900, -1600)), shd_op, (-900, -1550))
     shift = g.math('MULTIPLY', g.math('MULTIPLY_ADD', bw.outputs[0], 2.0, (-900, -1500), None,
-                                      -1.0), shd_amount, (-750, -1500), "SHD_SHIFT")
+                                      -1.0), g.math('MULTIPLY', shd_amount, shd_light,
+                                                    (-750, -1600)), (-750, -1500), "SHD_SHIFT")
     lit_amount = g.math('ADD', diffuse.outputs["Factor"], shift, (-600, -500), "LIGHT_AMOUNT")
     lit_amount.node.use_clamp = True
     for r in ramps.values():
@@ -471,6 +488,10 @@ def _graph(obj, nt):
     tex_shade = g.mix(t_orig, g.vmath_scale(tex, band, (450, -250)), tex, (600, -300),
                       "TEX_BANDED")
     shade = g.mix(t_fac, shade, tex_shade, (650, -400))
+    shd_fac = g.math('MULTIPLY', shd_amount, g.math('SUBTRACT', 1.0, shd_light, (550, -550)),
+                     (700, -550))
+    shade = g.mix(shd_fac, shade, gin["SHD"], (750, -400), "SHD_MIX",
+                  blend='MIX' if shd_overlay else obj.ppd.shd_blend)
     diffuse_light = g.mix(1.0, shade, light, (500, -400), "DIFFUSE_LIGHT", blend='MULTIPLY')
     shine = g.math('GREATER_THAN', glossy.outputs["Factor"], gloss_from, (300, -600), "SHINE")
     glossy_light = g.mix(1.0, light, light, (500, -600), "GLOSSY_LIGHT", blend='MULTIPLY')
