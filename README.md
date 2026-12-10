@@ -16,7 +16,8 @@ Everything follows from the object's name (F2) and its **key**, a random id it g
 | Procreate | `PPD_Procreate/To iPad/Wheel_k3f9a2c.psd` (`k3f9a2c`: the object's key) |
 
 - A rename takes the material, images and files along. Only files carrying the object's own key are ever moved.
-- **Save As / Save Copy forks the textures** (Ctrl+Shift+S and File menu). A dialog shows how many files and how much will be copied: **Fork & Save** gives every set-up object a new key and copies its textures and PSDs beside the new .blend, so the new file never paints into the old one's. The old .blend and its files stay untouched. **Cancel** saves nothing. Save Copy forks the copy and leaves this session as the original. The new file's iPad canvases are new: Send to iPad again from it.
+- **Save As / Save Copy** (Ctrl+Shift+S and File menu) asks about the textures. **Use This File's Textures** copies nothing: both .blends paint into the same files, so paint in one at a time. **Duplicate New Texture Set** gives every set-up object a new key and copies its textures and PSDs beside the new .blend, so the new file never paints into the old one's (its iPad canvases are new: Send to iPad again from it). **Cancel** saves nothing. Save Copy leaves this session as the original.
+- **Shared textures** are listed in `textures/_shared.json`. While they are, a rename copies its files instead of moving them, and Clean Up leaves them alone, in every .blend that uses the folder. Delete that file once only one .blend is left.
 - **Save Incremental** (`Tractor2.blend`) continues the same file: no fork.
 - A .blend that got a new name some other way (a script, a copy in Explorer) while its original is still there is **locked**: 1.1 Setup says so, and bake, LiveLink, Send to iPad, renames and Clean Up wait. **Fork Textures** there forks it in place. When the original is gone (the project was moved), nothing is locked.
 - **Old files** (names starting with the file name, `VHC_Tractor.Wheel`): 1.1 Setup says so. **Check All Links** takes the file name off and *copies* the textures to the new names, leaving the old files for any other .blend still using them. Clean Up offers them afterwards. Upgrade the main file before its test copies: a copy that finds its key already taken gets a new one.
@@ -86,10 +87,17 @@ How ALB and TEX were blended in Procreate (the group's mode and opacity, or thos
 Then, for all set-up objects or the selected ones (the active one counts): **Light Color**, **Light Power** (each light counts by its own Power, so a stronger light adds up like copies of it; off, every light counts the same), **Outline** (viewport and render), **Exposure** and **True Colors** (Standard view instead of AgX, so the ramp colors show as picked), which layers show (BASE, ALB, TEX, NOR, SHD) and **Solo** for one layer flat. The details (PC checks, activity log) show only with the Infos debug switch.
 **Clean Up Files** moves to the Recycle Bin what nothing uses any more: textures of objects that are gone, `_previous` copies, sent PSDs (off by default) and LiveLink's temp files. Only files named after this .blend are touched.
 
+## 2. Line Art
+Hand-drawn outlines (Grease Pencil): Blender's Line Art finds the lines, the node group `GP Sketch Lines v2` (in `assets/ppd_lineart.blend`, copied into each .blend) breaks, overlaps, wobbles and tapers them. In the customer's edition too.
+1. **Setup**: the scene's camera, and the **Source** collection - the whole asset, so its parts hide each other's lines. **Create Line Art** makes `SL_<collection>`, in `Scene Setup` when the scene has that collection. **Add to Active** shows for a Grease Pencil object that has Line Art already.
+2. **Strokes, Line Look, Line Wobble, Animation, Advanced**: the node group's inputs, in its own sub-panels. They follow the active line object, or the scene's first one.
+3. **Boil Every**: the lines are redrawn every so many frames (0: never). The seed follows it. Lines made before that show **Update Line Nodes**.
+4. **Bake** last: playback is fast, the settings are frozen until the bake is deleted.
+
 ## Install
 `python install.py` copies the add-on into Blender 5.3 and reloads it; `python zip_addon.py` makes a zip.
 
 ## Tests
-`blender -b --factory-startup -P tests/test_headless.py`, `tests/test_parts.py`, `tests/test_shader_render.py` (renders with EEVEE), `tests/test_unpacking.py` and `tests/test_palette.py`
+`blender -b --factory-startup -P tests/test_headless.py`, `tests/test_parts.py`, `tests/test_shader_render.py` (renders with EEVEE), `tests/test_unpacking.py`, `tests/test_palette.py` and `tests/test_lineart.py` (`-- external`: the customer's edition)
 
 License: GPL-3.0-or-later. 0. iPad LiveLink is based on Procreate Live Link 1.0.0 (GPL-3.0-or-later).

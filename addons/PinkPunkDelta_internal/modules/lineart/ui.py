@@ -1,20 +1,11 @@
 import bpy
 
-from . import hand
-from . import operators as ops
-
-
-def _gn_prop(layout, mod, sid, text):
-    """A GP Taper & Wobble input on the modifier (Blender 5.x keeps them in properties.inputs)."""
-    item = getattr(getattr(getattr(mod, "properties", None), "inputs", None), sid, None)
-    if item is not None and hasattr(item, "value"):
-        layout.prop(item, "value", text=text)
-    else:
-        layout.prop(mod, f'["{sid}"]', text=text)
+from . import nodes
+from .operators import PPD_OT_lineart_convert
 
 
 class PINKPUNKDELTA_INTERNAL_PT_Lineart(bpy.types.Panel):
-    """Step 2: outlines of a collection as a Grease Pencil Line Art object"""
+    """Step 2: the outlines of a collection as hand-drawn lines"""
     bl_label = "2. Line Art"
     bl_idname = "PINKPUNKDELTA_INTERNAL_PT_lineart"
     bl_space_type = 'VIEW_3D'
@@ -26,100 +17,98 @@ class PINKPUNKDELTA_INTERNAL_PT_Lineart(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        p = context.scene.ppd_lineart
-        row = layout.row(align=True)
-        row.prop(p, "source", text="")
-        row.operator("ppd.lineart_source_from_active", text="", icon='EYEDROPPER')
-        layout.operator("ppd.lineart_add", icon='MOD_LINEART')
-        if context.scene.camera is None:
-            r = layout.row()
-            r.alert = True
-            r.label(text="No scene camera: Line Art draws nothing", icon='ERROR')
-
-        for o in ops.lineart_objects(context):
-            la = ops.lineart_modifier(o)
-            gn = ops.gn_modifier(o)
-            box = layout.box()
-            head = box.row(align=True)
-            head.label(text=o.name, icon='OUTLINER_OB_GREASEPENCIL')
-            head.prop(la, "show_viewport", text="", emboss=False)
-            head.prop(la, "show_render", text="", emboss=False)
-            col = box.column(align=True)
-            if la.source_type == 'COLLECTION':
-                col.prop(la, "source_collection", text="")
-                if la.source_collection is None:
-                    col.label(text="No source collection", icon='ERROR')
-            col.prop(la, "radius", text="Thickness")
-            col.prop(la, "crease_threshold", text="Crease")
-            if gn is not None:
-                col = box.column(align=True)
-                _gn_prop(col, gn, "Socket_2", "Taper")
-                _gn_prop(col, gn, "Socket_3", "Wobble")
-                _gn_prop(col, gn, "Socket_4", "Wobble Scale")
-            draw_hand(box, o, la)
+        o = nodes.current(context)
+        _setup(layout, context, o)
+        if o is None:
+            return
+        mod = nodes.modifier(o)
+        _objects(layout, context, o)
+        if not nodes.seed_is_automatic(mod.node_group):
+            layout.operator("ppd.lineart_update", icon='FILE_REFRESH')
+        _settings(layout, o, mod)
+        _bake(layout, context, o, mod)
 
 
-def _switch(row, o, extra, on, text, icon):
-    op = row.operator("ppd.lineart_hand_extra", text=text, icon=icon, depress=on)
-    op.object_name, op.extra = o.name, extra
-
-
-def draw_hand(layout, o, la):
-    """[Hand-Drawn] switch; when on, its sliders and the extras."""
-    on = hand.is_on(o)
-    row = layout.row(align=True)
-    op = row.operator("ppd.lineart_hand", text="Hand-Drawn", icon='GREASEPENCIL', depress=on)
-    op.object_name = o.name
-    if not on:
+def _setup(layout, context, o):
+    header, body = layout.panel("ppd_lineart_setup", default_closed=False)
+    header.label(text="Setup")
+    if body is None:
         return
-    col = layout.column(align=True)
-    col.prop(la, "split_angle", text="Stroke Breaks")
-    sm, ln, nz = (hand.get(o, n) for n in (hand.SMOOTH, hand.LENGTH, hand.NOISE))
-    if sm:
-        col.prop(sm, "factor", text="Smooth")
-    if ln:
-        r = col.row(align=True)
-        _gn_prop(r, ln, "Socket_2", "Overshoot Start")
-        _gn_prop(r, ln, "Socket_3", "End")
-        r = col.row(align=True)
-        _gn_prop(r, ln, "Socket_4", "Random")
-        _gn_prop(r, ln, "Socket_5", "Seed")
-    if nz:
-        col.prop(nz, "factor", text="Line Wobble")
-        col.prop(nz, "noise_scale", text="Wobble Size")
+    p = context.scene.ppd_lineart
+    col = body.column(align=True)
+    # the lines follow the scene's camera: this one field switches it for all of them
+    col.prop(context.scene, "camera", text="", icon='CAMERA_DATA')
+    if context.scene.camera is None:
+        col.label(text="No scene camera: nothing is drawn", icon='ERROR')
+    row = col.row(align=True)
+    row.prop(p, "source", text="")
+    row.operator("ppd.lineart_source_from_active", text="", icon='EYEDROPPER')
+    col.operator("ppd.lineart_add", icon='MOD_LINEART')
+    if PPD_OT_lineart_convert.poll(context):
+        body.operator("ppd.lineart_convert", icon='MODIFIER')
 
-    row = layout.row(align=True)
-    boil = hand.boil(o)
-    _switch(row, o, 'BOIL', boil, "Boil", 'MOD_TIME')
-    _switch(row, o, hand.OVERLAP, hand.has_extra(o, hand.OVERLAP), "Overlap", 'MOD_INSTANCE')
-    row = layout.row(align=True)
-    _switch(row, o, hand.PRESSURE, hand.has_extra(o, hand.PRESSURE), "Pressure", 'BRUSH_DATA')
-    _switch(row, o, hand.INNER, hand.has_extra(o, hand.INNER), "Inner Lines", 'MOD_LINEART')
 
+def _objects(layout, context, current):
+    """One line per object drawn; a click shows its settings below."""
     col = layout.column(align=True)
-    if boil and nz:
-        col.prop(nz, "step", text="Boil Every (frames)")
-    ov = hand.get(o, hand.OVERLAP)
-    if ov:
-        r = col.row(align=True)
-        _gn_prop(r, ov, "Socket_4", "Overlap")
-        _gn_prop(r, ov, "Socket_9", "Drift")
-        r = col.row(align=True)
-        _gn_prop(r, ov, "Socket_2", "Piece Length")
-        _gn_prop(r, ov, "Socket_3", "Max Pieces")
-        r = col.row(align=True)
-        _gn_prop(r, ov, "Socket_5", "Spread")
-        _gn_prop(r, ov, "Socket_6", "Bend")
-        r = col.row(align=True)
-        _gn_prop(r, ov, "Socket_7", "Fade")
-        _gn_prop(r, ov, "Socket_8", "Seed")
-    pr = hand.get(o, hand.PRESSURE)
-    if pr:
-        col.prop(pr, "factor_strength", text="Pressure Strength")
-        col.prop(pr, "factor_thickness", text="Pressure Thickness")
-    inner = hand.get(o, hand.INNER)
-    if inner:
-        col.prop(inner, "radius", text="Inner Thickness")
+    for o in nodes.objects(context.scene):
+        la, mod = nodes.lineart(o), nodes.modifier(o)
+        row = col.row(align=True)
+        row.operator("ppd.lineart_pick", text=o.name, icon='OUTLINER_OB_GREASEPENCIL',
+                     depress=o == current).object_name = o.name
+        row.prop(mod, "show_viewport", text="")
+        row.prop(mod, "show_render", text="")
+    la = nodes.lineart(current)
+    if la is not None and la.source_type == 'COLLECTION':
+        sub = col.row(align=True)
+        sub.enabled = not nodes.baked(current)
+        sub.prop(la, "source_collection", text="Draws")
+
+
+def _settings(layout, o, mod):
+    """Every input of the node group, in the sub-panels it has there."""
+    for panel, inputs in nodes.panels(mod.node_group):
+        header, body = layout.panel("ppd_lineart_" + panel.name.lower().replace(" ", "_"),
+                                    default_closed=panel.default_closed)
+        header.label(text=panel.name)
+        if body is None:
+            continue
+        col = body.column(align=True)
+        col.enabled = not nodes.baked(o)
+        for item in inputs:
+            if item.name == nodes.SEED:         # follows Boil Every (after Update Line Nodes)
+                continue
+            x = nodes.value(mod, item)
+            if x is not None:
+                col.prop(x, "value", text=item.name)
+
+
+def _bake(layout, context, o, mod):
+    bake = nodes.bake_slot(mod)
+    if bake is None:
+        return
+    header, body = layout.panel("ppd_lineart_bake", default_closed=False)
+    header.label(text="Bake")
+    if body is None:
+        return
+    baked = nodes.baked(o)
+    col = body.column(align=True)
+    col.enabled = not baked
+    col.prop(bake, "use_custom_simulation_frame_range", text="Custom Frame Range")
+    if bake.use_custom_simulation_frame_range:
+        row = col.row(align=True)
+        row.prop(bake, "frame_start", text="Start")
+        row.prop(bake, "frame_end", text="End")
+    else:
+        s = context.scene
+        col.label(text=f"Scene range {s.frame_start} - {s.frame_end}")
+    col.prop(context.scene.ppd_lineart, "pause")
+    row = body.row(align=True)
+    row.operator("ppd.lineart_bake", icon='RENDER_ANIMATION')
+    row.operator("ppd.lineart_bake_delete", text="", icon='TRASH')
+    if baked:
+        body.label(text="Baked {} - {}: settings frozen".format(*o["sl_baked"]),
+                   icon='CHECKMARK')
 
 
 def register():

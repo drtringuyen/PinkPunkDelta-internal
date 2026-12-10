@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The ramp-only add-on for customers: PinkPunkDelta_external.zip (Install from Disk in Blender).
 
-It holds the core (shader, colors, parts data) and, of the modules, 1.2 Split Parts, 1.4 Textures
-and 1.5 Shader Settings - the customer recolors the parts' ramps of a delivered .blend.
+It holds the core (shader, colors, parts data) and, of the modules, 1.2 Split Parts, 1.4 Textures,
+1.5 Shader Settings and 2. Line Art - the customer recolors the parts' ramps of a delivered
+.blend and draws its lines.
 customer.json switches off what only the production needs: renaming texture files, the Save As
 fork, the face and edit-mode tools, baking (1.3) and Clean Up Files.
 
@@ -22,7 +23,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "addons", SRC_NAME)
 OUT = os.path.join(ROOT, f"{ADDON}.zip")
 OLD_OUT = os.path.join(ROOT, "PinkPunkDelta_ramp.zip")      # the name before: would confuse
-MODULES = ("parts", "bakenlink", "unpacking", "qol")   # 1.2, 1.4, 1.5 (customer parts only)
+MODULES = ("parts", "bakenlink", "unpacking", "qol", "lineart")   # 1.2, 1.4, 1.5, 2
 SKIP_DIRS = {"__pycache__", ".venv", "venv"}
 TAB = "PPD-external"
 
@@ -32,7 +33,7 @@ RENAMES = (     # (pattern, replacement), applied in order to every .py
     (r"pinkpunkdelta_internal", "pinkpunkdelta_external"),          # operators, scene props
     (r"""(["'])ppd\.""", r"\1ppdx."),                               # "ppd.part_add" ...
     (r"bpy\.ops\.ppd\.", "bpy.ops.ppdx."),
-    (r"\bPPD_(Part|ObjectData|Sheet|SceneData|RampView|QOL)\b", r"PPDX_\1"),   # property types
+    (r"\bPPD_(Part|ObjectData|Sheet|SceneData|RampView|QOL|LINEART)\b", r"PPDX_\1"),   # property types
     (r"""bl_category = "PPD\"""", f'bl_category = "{TAB}"'),
     (r"""SIDEBAR_TAB = "PPD\"""", f'SIDEBAR_TAB = "{TAB}"'),          # sidebar_tab's default
     (r'"location": "3D View > Sidebar > PPD"', f'"location": "3D View > Sidebar > {TAB}"'),
