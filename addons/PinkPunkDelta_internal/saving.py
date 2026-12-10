@@ -165,12 +165,16 @@ class PPD_OT_fork_save(bpy.types.Operator):
     def _save_shared(self, target):
         """Same keys, same texture files: only the .blend is new."""
         with links.paused():
-            undo = links.share(target)
+            try:
+                undo = links.share(target)
+            except OSError as e:
+                self.report({'ERROR'}, f"Not saved, the textures folder cannot be written: {e}")
+                return {'CANCELLED'}
             try:
                 bpy.ops.wm.save_as_mainfile(filepath=target, copy=self.copy,
                                             relative_remap=True)
             except RuntimeError as e:
-                links.unshare(undo)
+                links.unshare(undo, failed=True)
                 self.report({'ERROR'}, f"Not saved: {e}")
                 return {'CANCELLED'}
             if self.copy:

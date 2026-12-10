@@ -1,5 +1,6 @@
 """Files the add-on made that nothing uses any more. Only files carrying a key this .blend
-gave out are looked at, so other .blend files sharing the textures folder are never touched.
+gave out are looked at, so other .blend files sharing the textures folder are never touched -
+nor are files another .blend paints into too (links.key_shared).
 They go to the Recycle Bin, not away for good."""
 import ctypes
 import os
@@ -11,6 +12,7 @@ import tempfile
 import bpy
 
 from ... import identity as idn
+from ... import links
 from ...pipeline import outbox
 from ...pipekit.core import hooks
 
@@ -88,7 +90,14 @@ def collect():
         if e.name.startswith("ppd_livelink_") and e.is_dir() and \
                 (not staging or _norm(e.path) != _norm(staging)):
             found["temp"].append(e.path)
+    for k in ("unused", "previous", "sent"):    # another .blend may still use these
+        found[k] = [p for p in found[k] if not links.key_shared(idn.key_in(os.path.basename(p)))]
     return found
+
+
+def shared():
+    """Some of this .blend's textures are another one's too: they are left out."""
+    return any(links.key_shared(k) for k in idn.keys_seen())
 
 
 def size(paths):

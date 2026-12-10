@@ -158,6 +158,8 @@ class PPD_OT_clean_files(bpy.types.Operator):
         sub = col.column()
         sub.active = False
         sub.label(text="They go to the Recycle Bin.", icon='INFO')
+        if cleanup.shared():
+            sub.label(text="Textures shared with another .blend are left out.", icon='LINKED')
 
     def execute(self, context):
         found = cleanup.collect()

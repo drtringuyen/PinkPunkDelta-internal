@@ -6,6 +6,7 @@ are `KIND_<name>_k<key>.png`, so only the key ties them to one .blend. Save As f
 a copy in Explorer) is locked until it is forked, so it never paints into its original's
 files. A file is only ever moved when its name carries the object's own key; nothing on disk
 is overwritten by a rename (a file in the way goes to textures/_previous)."""
+import json
 import os
 import re
 import shutil
@@ -117,6 +118,67 @@ def owns(obj, path):
     return bool(k and obj.ppd.key and obj.ppd.key.startswith(k))
 
 
+# ------------------------------------------------------------------ shared textures
+# Save As "Use This File's Textures" leaves two .blends painting into the same files. A record
+# in the textures folder says which keys: both .blends see it, so a rename copies (the other
+# one still needs the old name) and Clean Up leaves the files alone. It is never taken back
+# by itself: a .blend that cannot be seen from here (another PC, another drive) may need them.
+SHARED = "_shared.json"
+
+
+def shared_keys():
+    """The keys more than one .blend uses; None when the record cannot be read (treat every
+    key as shared then)."""
+    path = os.path.join(idn.tex_dir(), SHARED)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return set(json.load(f)["keys"])
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def key_shared(key):
+    """Another .blend uses the files of this key (the whole key, or the start in a name)."""
+    if not key:
+        return False
+    keys = shared_keys()
+    return keys is None or any(k.startswith(key) for k in keys)
+
+
+def _record_shared(blend):
+    """Every key this .blend gave out is now `blend`'s too. Returns the record as it was."""
+    path = os.path.join(idn.tex_dir(), SHARED)
+    before = None
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            before = f.read()
+    try:
+        old = json.loads(before) if before else {}
+        keys, blends = set(old.get("keys", ())), set(old.get("blends", ()))
+    except (ValueError, AttributeError, TypeError):
+        keys, blends = set(), set()
+    keys |= idn.keys_seen()
+    blends |= {os.path.basename(bpy.data.filepath), os.path.basename(blend)}
+    _write_shared(path, json.dumps({
+        "note": "These .blends paint into the same textures: PinkPunkDelta neither moves nor "
+                "cleans up the files of these keys.",
+        "blends": sorted(blends), "keys": sorted(keys)}, indent=1))
+    return path, before
+
+
+def _write_shared(path, text):
+    if text is None:
+        if os.path.isfile(path):
+            os.remove(path)
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".part", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".part", path)
+
+
 def _bring(old, new, copy):
     """File `old` becomes `new`. A case-only rename works too."""
     if same(old, new):
@@ -160,7 +222,14 @@ def sync_texture(obj, kind, copy=False):
         return
     if src:
         exact = same(src, want) and os.path.basename(src) == os.path.basename(want)
-        if not exact:
+        if not exact and key_shared(obj.ppd.key):
+            # another .blend still uses src: a copy under the new name - unless that name is
+            # taken (the other one's, or from before): then src stays this object's file
+            if same(src, want) or os.path.isfile(want):
+                want = src
+            else:
+                _bring(src, want, True)
+        elif not exact:
             _bring(src, want, copy or not owns(obj, src) or _shared(src, (obj, kind)))
         cur = idn.abspath(img)
         if not cur or not same(cur, want) or os.path.basename(cur) != os.path.basename(want):
@@ -183,7 +252,10 @@ def sync_object(obj, copy=False):
         src = idn.psd_path(obj, old)
         if os.path.isfile(src):
             try:
-                _bring(src, idn.psd_path(obj), copy)
+                if not key_shared(d.key):
+                    _bring(src, idn.psd_path(obj), copy)
+                elif not os.path.isfile(idn.psd_path(obj)):
+                    _bring(src, idn.psd_path(obj), True)
             except OSError as e:
                 messages.append(f"{obj.name}.psd: {e}")
     mat = material.ensure(obj)
@@ -374,10 +446,12 @@ def share(blend):
     """Save As "Use This File's Textures": .blend `blend` keeps the keys and paints into this
     file's textures and PSDs where they are - nothing is copied or moved. Saved into another
     folder, it remembers this textures folder relative to its own (so another drive letter
-    still finds it). Returns what `unshare` needs (for Save Copy). Call only from an UNDO
+    still finds it). Returns what `unshare` needs (for Save Copy). Raises OSError, nothing
+    changed, when the textures folder cannot be written. Call only from an UNDO
     operator, inside `paused()`."""
     s = idn.scene_data()
-    undo = {"home": s.central_path, "seen": s.keys_seen, "tex": s.tex_folder}
+    undo = {"home": s.central_path, "seen": s.keys_seen, "tex": s.tex_folder,
+            "record": _record_shared(blend)}
     folder = idn.tex_dir()
     if same(folder, idn.tex_dir(blend)):
         s.tex_folder = ""
@@ -390,8 +464,14 @@ def share(blend):
     return undo
 
 
-def unshare(undo):
+def unshare(undo, failed=False):
+    """This session stays the original. failed: nothing was saved, so nothing is shared."""
     s = idn.scene_data()
+    if failed:
+        try:
+            _write_shared(*undo["record"])
+        except OSError:
+            pass                    # left as shared: only means no moving, no cleaning up
     s.central_path, s.keys_seen, s.tex_folder = undo["home"], undo["seen"], undo["tex"]
 
 

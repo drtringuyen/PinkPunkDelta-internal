@@ -456,7 +456,8 @@ def run():
     bpy.ops.ppd.fork_save(filepath=shared, textures='SHARE')
     low = idn.objects()[0]
     ok(links.same(bpy.data.filepath, shared) and low.ppd.key == key0, "Save As shared: same keys")
-    ok(len(os.listdir(os.path.join(tmp, "textures"))) == n_tex and
+    ok(len([f for f in os.listdir(os.path.join(tmp, "textures"))
+            if f != links.SHARED]) == n_tex and
        not os.path.isdir(os.path.join(shared_dir, "textures")), "nothing copied")
     ok(links.same(idn.tex_dir(), os.path.join(tmp, "textures")) and
        links.same(idn.abspath(low.ppd.alb), alb0), "it paints into the original's textures")
@@ -473,6 +474,49 @@ def run():
     ok(os.path.isfile(shared_copy) and links.same(bpy.data.filepath, first) and
        links.same(links.home(), first) and not idn.scene_data().tex_folder,
        "Save Copy shared: this session stays the original")
+    low = idn.objects()[0]
+
+    print("shared textures are safe")
+    for path in (first, shared):            # the original, and the .blend made from it
+        who = os.path.basename(path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        low = idn.objects()[0]
+        psd0 = idn.psd_path(low)
+        had_psd = os.path.isfile(psd0)
+        if not had_psd:
+            with open(psd0, "wb") as f:
+                f.write(b"psd")
+        low.name = "Renamed"
+        links.sync_all()
+        want = idn.tex_path(low, "ALB")
+        ok(os.path.isfile(alb0) and os.path.isfile(psd0), f"{who}: a rename leaves the shared files")
+        ok(links.same(idn.abspath(low.ppd.alb), want) and os.path.isfile(want) and
+           os.path.isfile(idn.psd_path(low)), f"{who}: ... and has its own under the new name")
+        with open(want, "rb") as f:
+            mine = f.read()
+        low.name = "Wheel"
+        links.sync_all()
+        ok(links.same(idn.abspath(low.ppd.alb), want), f"{who}: a taken name is not replaced")
+        with open(want, "rb") as f:
+            ok(f.read() == mine, f"{who}: ... and its file is untouched")
+        links.set_aside(want)
+        bpy.data.objects.remove(low)
+        found = cleanup.collect()
+        ok(not found["unused"] and not found["previous"] and cleanup.shared(),
+           f"{who}: Clean Up leaves shared textures alone {found}")
+        os.remove(idn.tex_dir() + "/_previous/" + os.path.basename(want))
+        for f in os.listdir(idn.tex_dir()):
+            if "_Renamed_" in f or f.startswith("Renamed_"):
+                os.remove(os.path.join(idn.tex_dir(), f))
+        if not had_psd:
+            os.remove(psd0)
+    record = os.path.join(tmp, "textures", links.SHARED)
+    with open(record, "w") as f:
+        f.write("{half")
+    ok(links.key_shared(key0), "an unreadable record counts as shared")
+    os.remove(record)
+    bpy.ops.wm.open_mainfile(filepath=first)
+    ok(not links.key_shared(key0), "no record: not shared")
     low = idn.objects()[0]
 
     print("lock")
